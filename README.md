@@ -28,7 +28,7 @@ bloodtop --once          # print one snapshot and exit
 bloodtop --help
 ```
 
-Redirecting output also produces one snapshot. The process list can include command arguments. Check for sensitive values before sharing a capture.
+Redirecting output also produces one snapshot. Use `bloodtop --btop-keys` for an explicit session-only compatibility keymap. In that mode `t/k/s/n` are process actions (always confirmed), so native default behavior is unchanged unless you opt in. Some stock keys are intentionally unimplemented. The process list can include command arguments. Check for sensitive values before sharing a capture.
 
 ## Controls
 
@@ -58,6 +58,8 @@ The full dashboard needs at least 88 columns and 25 rows. Smaller terminals use 
 The default graphs use Unicode Braille to plot two samples per character and four vertical dots per row. The CPU chart uses a shared scale. User time including nice runs above the line, and system time including interrupts runs below it. Network downloads rise above the center line and uploads extend below it. Each direction scales independently. Press `g` to cycle through dots, blocks and ASCII. The network panel starts on the active IPv4 default route (lowest metric), then cycles individual interfaces and an explicitly labeled aggregate. Aggregate traffic may double count virtual links. Press `i` to enable read/write sorting; this intentionally samples each accessible process, while ordinary modes sample I/O only for the inspector.
 
 The default palette pairs blood red with copper memory meters, plum network borders and rose highlights. Press `c` to cycle through Blood, Amber, Ocean, TTY, Orchid, Forest, Glacier and Eclipse. Press `w` to keep the selection.
+
+Load selected compatible settings with `bloodtop --btop-config ~/.config/btop/btop.conf`. This import is read-only, maps supported panel/sort/refresh/layout/graph settings, and does not modify the original configuration. Unsupported keys are ignored. The usual Bloodtop settings file is saved only on an explicit save.
 
 Load a [btop](https://github.com/aristocratos/btop) theme with `./bloodtop --theme path/to/file.theme`, or put it next to the settings file as `current.theme`. The importer reads panel borders, meter backgrounds and separate gradients for CPU, temperature, memory, network, processes and GPU activity. It interpolates RGB channels at 101 levels. A midpoint splits the range in half. With only a start color, the entire ramp stays solid.
 

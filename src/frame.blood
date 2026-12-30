@@ -134,7 +134,7 @@ priv fn prompt(v: View) -> str {
             let action = if v.signal == 0 { "nice ${v.nice}" } else { "signal ${v.signal}" }
             " Send $action to ${p.pid} ${p.name}?  y confirm / any key cancel"
         },
-        _ => if v.notice.is_empty() { " Esc menu   ? help   o options   / filter   i I/O   Enter inspect   q quit" } else { " ${v.notice}" },
+        _ => if !v.notice.is_empty() { " ${v.notice}" } else if v.btop_keys { " BTOP KEYS | m menu | ? help | o options | i I/O | Enter inspect | q quit" } else { " Esc menu   ? help   o options   / filter   i I/O   Enter inspect   q quit" },
     }
 }
 

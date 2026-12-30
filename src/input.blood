@@ -21,6 +21,8 @@ priv struct View {
     priv selected: u64 = 0
     priv detail: bool = false
     priv paused: bool = false
+    priv btop_keys: bool = false
+    priv preset_slot: u64 = 0
     priv filter: str = ""
     priv edit: str = ""
     priv notice: str = ""
@@ -44,6 +46,20 @@ priv fn sort_name(sort: u64) -> str {
     match sort {
         0 => "CPU", 1 => "RSS", 2 => "PID", 3 => "name",
         4 => "threads", 5 => "time", 6 => "user", 7 => "I/O read", _ => "I/O write",
+    }
+}
+
+// Explicit opt-in only. Mouse synthetic commands and modal text are not remapped.
+priv fn btop_key(v: View, key: str) -> str {
+    if !v.btop_keys || !(v.mode is .Browse) { return key.clone() }
+    match key {
+        "4" => "5", "5" => "6", "d" => "4", "m" => "__menu__",
+        "p" => "__preset_next__", "P" => "__preset_prev__",
+        "t" => "T", "k" => "K", "s" => "x", "n" => "N",
+        "e" => "t", "b" => "n", "u" => " ",
+        " " => if v.cfg.tree { "b" } else { "" },
+        "c" | "z" | "%" => "",
+        _ => key.clone(),
     }
 }
 
@@ -192,6 +208,12 @@ priv fn handle(mut v: View, mut ps: Processes, key: str, dir: str) -> bool needs
         return false
     }
     if key == "q" || key == "Q" { return true }
+    if key == "__menu__" { v.mode = .Menu; v.overlay_scroll = 0; return false }
+    if key == "__preset_next__" || key == "__preset_prev__" {
+        v.preset_slot = if key == "__preset_next__" { (v.preset_slot + 1) % 4 } else { (v.preset_slot + 3) % 4 }
+        preset(mut v.cfg, v.preset_slot)
+        return false
+    }
     if key == "i" || key == "s" || key == "\x1b[C" || key == "\x1b[D" || key == "r" || key == "t" {
         let target = target_at(v, ps)
         let _ = configure(mut v, key, dir)
@@ -256,4 +278,15 @@ test "mouse sequences and pasted filters stay separate" {
     let v = View { cfg: Settings {}, page: 5, first_row: 6 }
     let _ = mouse_key(mut v, keys[0])
     assert v.selected == 1
+}
+
+test "btop keymap is explicit and never remaps modal text" {
+    let v = View { cfg: Settings {} }
+    assert btop_key(v, "t") == "t" && btop_key(v, "k") == "k"
+    v.btop_keys = true
+    assert btop_key(v, "t") == "T" && btop_key(v, "k") == "K"
+    assert btop_key(v, "4") == "5" && btop_key(v, "5") == "6"
+    assert btop_key(v, "m") == "__menu__"
+    v.mode = .Filter
+    assert btop_key(v, "t") == "t" && btop_key(v, "s") == "s"
 }

@@ -33,3 +33,4 @@ jobs:
           "$binary" --version
           XDG_CONFIG_HOME="$install_home/.config" "$binary" --once > "$install_home/snapshot"
           grep -Fq 'CPU' "$install_home/snapshot"
+          python3 tests/pty_parity.py "$binary"

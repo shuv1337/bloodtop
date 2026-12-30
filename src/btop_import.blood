@@ -1,0 +1,81 @@
+namespace bloodtop
+
+priv fn import_value(value: str) -> str {
+    let v = value.trim()
+    if v.len() >= 2 && v.starts_with("\"") && v.ends_with("\"") {
+        return v[1..v.len() - 1].clone()
+    }
+    v.clone()
+}
+
+priv fn import_bool(value: str) -> Option<bool> {
+    let v = value.lower()
+    if v == "true" { return .Some(true) }
+    if v == "false" { return .Some(false) }
+    .None
+}
+
+/// Read-only mapping of compatible options. Unsupported btop keys remain
+/// unmodified and are not silently written into Bloodtop settings.
+priv fn import_btop(mut cfg: Settings, content: str) {
+    let shown: Option<u64> = .None
+    let disks: Option<bool> = .None
+    for line in content.lines_views() {
+        let clean = line.trim()
+        if clean.is_empty() || clean.starts_with("#") { continue }
+        let at = clean.find("=") ?? clean.len()
+        if at == clean.len() { continue }
+        let key = clean[0..at].trim()
+        let value = import_value(clean[at + 1..])
+        match key {
+            "update_ms" => {
+                if (try std.num.parse_u64(value)).ok() is .Some(n) {
+                    if n >= 100 && n <= 60000 { cfg.interval = n }
+                }
+            },
+            "shown_boxes" => {
+                let mask: u64 = 0
+                for box in value.split_whitespace() {
+                    mask |= match box {
+                        "cpu" => 1, "mem" => 2, "net" => 4, "proc" => 16,
+                        _ => if box.starts_with("gpu") { 32 } else { 0 },
+                    }
+                }
+                if mask & 31 != 0 { shown = .Some(mask) }
+            },
+            "show_disks" => disks = import_bool(value),
+            "proc_sorting" => {
+                cfg.sort = match value {
+                    "pid" => 2, "program" => 3, "arguments" => 3, "threads" => 4, "user" => 6, "memory" => 1,
+                    "cpu lazy" | "cpu direct" => 0,
+                    _ => cfg.sort,
+                }
+            },
+            "proc_reversed" => cfg.reverse = import_bool(value) ?? cfg.reverse,
+            "proc_tree" => cfg.tree = import_bool(value) ?? cfg.tree,
+            "proc_left" => cfg.mirrored = import_bool(value) ?? cfg.mirrored,
+            "cpu_bottom" => cfg.cpu_bottom = import_bool(value) ?? cfg.cpu_bottom,
+            "disable_mouse" => cfg.mouse = !(import_bool(value) ?? !cfg.mouse),
+            "graph_symbol" => {
+                cfg.graph = match value { "braille" => 0, "block" => 1, "tty" => 2, _ => cfg.graph }
+            },
+            "truecolor" => { if !(import_bool(value) ?? true) { cfg.theme = 3 } },
+            "force_tty" => { if import_bool(value) ?? false { cfg.theme = 3; cfg.graph = 2 } },
+            _ => (),
+        }
+    }
+    if shown is .Some(mask) {
+        cfg.panels = if (disks ?? true) && (mask & 2 != 0) { mask | 8 } else { mask }
+    } else if disks is .Some(enabled) {
+        if enabled { cfg.panels |= 8 } else if cfg.panels != 8 { cfg.panels &= 55 }
+    }
+}
+
+test "btop configuration import maps safe shared settings without overwriting unsupported preferences" {
+    let cfg = Settings {}
+    import_btop(mut cfg, "update_ms = 2000\nshown_boxes = \"cpu mem proc gpu0\"\nshow_disks = false\nproc_sorting = \"memory\"\nproc_tree = true\nproc_reversed = true\ndisable_mouse = true\ngraph_symbol = \"block\"\nunknown_setting = 756\n")
+    assert cfg.interval == 2000 && cfg.panels == 51 && cfg.sort == 1
+    assert cfg.tree && cfg.reverse && !cfg.mouse && cfg.graph == 1
+    import_btop(mut cfg, "update_ms = 0\nshow_disks = true\n")
+    assert cfg.interval == 2000 && cfg.panels == 59
+}

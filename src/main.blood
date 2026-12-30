@@ -62,7 +62,7 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
             input.clear()
             if std.sys.Stdio.read_in_max(mut input, 1024)? == 0 { return 0 }
             for raw in input_keys(input.view_of()) {
-                let key = if raw.starts_with("\x1b[<") { mouse_key(mut v, raw) } else { raw.clone() }
+                let key = if raw.starts_with("\x1b[<") { mouse_key(mut v, raw) } else { btop_key(v, raw) }
                 if key.is_empty() { continue }
                 let detail_before = v.detail
                 if handle(mut v, mut dash.ps, key, dir) { return 0 }
@@ -70,7 +70,7 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
                     if target_at(v, dash.ps) is .Some(p) { sample_process_io(mut dash.ps, p) }
                 }
                 if !visible(v.cfg, 5) { close_stats(mut dash.ps) }
-                if "0123456789!@#engad".contains(key) { redraw = true }
+                if "0123456789!@#engad".contains(key) || key.starts_with("__preset_") { redraw = true }
             }
         }
         if !v.paused && std.sys.Clock.now() >= now.time + v.cfg.interval * 1000000 {
@@ -90,7 +90,7 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
 }
 
 priv fn usage() -> str {
-    "Usage: bloodtop [--once] [-u 100..60000] [-p 0..3|7..9] [-f filter] [-t] [--low-color] [--no-mouse] [--theme FILE] [--config]\nPress ? for controls. Redirected output prints one snapshot.\n"
+    "Usage: bloodtop [--once] [-u 100..60000] [-p 0..3|7..9] [-f filter] [-t] [--low-color] [--no-mouse] [--theme FILE] [--btop-config FILE] [--btop-keys] [--config]\nPress ? for controls. Redirected output prints one snapshot.\n"
 }
 
 pub fn main() -> u8 needs {
@@ -107,6 +107,15 @@ pub fn main() -> u8 needs {
         i += 1
         match flag {
             "--once" => live = false,
+            "--btop-config" => {
+                if i == args.len() { std.sys.Stdio.eprintln(usage()); return 2 }
+                let .Some(content) = (try std.sys.Fs.read_text(args[i])).ok() else {
+                    std.sys.Stdio.eprintln("Cannot read btop configuration"); return 2
+                }
+                if content.len() > 262144 { std.sys.Stdio.eprintln("btop configuration too large"); return 2 }
+                import_btop(mut v.cfg, content)
+                i += 1
+            },
             "--theme" => {
                 if i == args.len() { std.sys.Stdio.eprintln(usage()); return 2 }
                 v.custom = load_theme(args[i])
@@ -115,6 +124,7 @@ pub fn main() -> u8 needs {
             },
             "-h" | "--help" => { std.sys.Stdio.write_out(usage())?; return 0 },
             "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1\n")?; return 0 },
+            "--btop-keys" => v.btop_keys = true,
             "--no-mouse" => v.cfg.mouse = false,
             "-t" | "--tty_on" => { v.custom = .None; v.cfg.graph = 2; v.cfg.theme = 3 },
             "--low-color" | "-lc" => { v.custom = .None; v.cfg.theme = 3 },

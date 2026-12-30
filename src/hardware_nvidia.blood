@@ -8,7 +8,7 @@ priv fn nvidia_rows(text: str) -> Vec<str> {
         let .Some(index) = (try std.num.parse_u64(fields[0].trim())).ok() else { continue }
         let extended = fields.len() == 12
         let offset = if extended { 1u64 } else { 0u64 }
-        let out = if extended { "GPU  NVIDIA $index ${metric_name(fields[1].trim())}" } else { "GPU  NVIDIA $index" }
+        let out = if extended { "GPU$index  ${metric_name(fields[1].trim())}" } else { "GPU  NVIDIA $index" }
         let labels = ["%", " MiB used", " MiB total", " C", " W", "% enc", "% dec", " MHz core", " MHz mem"]
         for i in 1 + offset..fields.len() {
             let field = fields[i].trim()

@@ -25,6 +25,21 @@ priv fn overlay_lines(v: View) -> Vec<str> {
             " 1-6 panels / 0-3 presets; Esc close"
         ]
     }
+    if v.btop_keys {
+        return [
+            " BTOP KEYMAP (explicit session opt-in)",
+            " 1 CPU  2 memory  3 net  4 processes  5 GPU  d disk",
+            " m menu  ?/F1 help  o/F2 options  p/P presets",
+            " Up/Down select | Left/Right sort | / filter | r reverse",
+            " Enter details | e tree | Space fold tree | i storage I/O",
+            " b network interface | u pause | +/- refresh interval",
+            " t TERMINATE | k KILL | s signal | n nice",
+            " Process actions always require review and y confirmation.",
+            " While entering a filter or action, keys retain literal meaning.",
+            " c/z/% and some per-process btop modes are not yet implemented.",
+            " Esc close/back | q quit"
+        ]
+    }
     menu(v.cfg)
 }
 

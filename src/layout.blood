@@ -193,7 +193,7 @@ priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
             continue
         }
         let name = "${parts[0]}  ${parts[1]}"
-        let label_width = if b.w >= 88 { 37u64 } else { 17u64 }
+        let label_width = if b.w >= 88 { 37u64 } else if b.w >= 58 { 28u64 } else { 17u64 }
         put(mut out, b.x + 2, y, p.title, fit(name, label_width))
         let detail = ""
         let load: Option<u64> = .None
@@ -218,9 +218,27 @@ priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
             put(mut out, b.x + label_width + 3, y, p.muted, "Load unavailable")
         }
         if !detail.is_empty() {
-            if room { y += 1 }
-            let offset = if room { 2u64 } else { 37u64 }
-            put(mut out, b.x + offset, y, p.text, fit(detail, b.w - offset - 2))
+            if room {
+                y += 1
+                let limit = b.y + b.h - 1 - devices
+                let span = b.w - 4
+                let row = ""
+                for field in detail.split("   ") {
+                    if !row.is_empty() && row.len() + 3 + field.len() > span {
+                        put(mut out, b.x + 2, y, p.text, fit(row, span))
+                        y += 1
+                        row.clear()
+                        if y >= limit { break }
+                    }
+                    if !row.is_empty() { row.push("   ") }
+                    row.push(field)
+                }
+                if y < limit && !row.is_empty() { put(mut out, b.x + 2, y, p.text, fit(row, span)) }
+                else if y >= limit { y -= 1 }
+            } else {
+                let offset = std.num.min(b.w - 4, label_width + 20)
+                put(mut out, b.x + offset, y, p.text, fit(detail, b.w - offset - 2))
+            }
         }
         y += 1
     }
