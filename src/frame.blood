@@ -2,6 +2,7 @@ namespace bloodtop
 
 priv struct Dashboard {
     priv cores: Vec<u64> = []
+    priv cpu_name: str = ""
     priv load: u64 = 0
     priv rx: u64 = 0
     priv tx: u64 = 0
@@ -24,6 +25,7 @@ priv fn split_layout(v: View, width: u64, height: u64) -> bool {
 }
 
 priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u64, height: u64, tick: bool) needs { std.sys.Fs, std.sys.Process, LinuxMetrics } {
+    if dash.cpu_name.is_empty() { dash.cpu_name = cpu_model() }
     let elapsed = delta(now.time, prev.time)
     let ticks = delta(now.ticks, prev.ticks)
     let busy = percent(delta(ticks, delta(now.idle, prev.idle)), ticks)

@@ -1,5 +1,16 @@
 namespace bloodtop
 
+priv fn cpu_model() -> str needs { std.sys.Fs } {
+    let info = std.sys.Fs.read_text("/proc/cpuinfo") ?? ""
+    for line in info.lines_views() {
+        if line.starts_with("model name") {
+            let at = line.find(":") ?? line.len()
+            if at < line.len() { return metric_name(line[at + 1..].trim()) }
+        }
+    }
+    "CPU"
+}
+
 priv fn cpu_summary(selected: str) -> str needs { std.sys.Fs } {
     let load = (std.sys.Fs.read_text("/proc/loadavg") ?? "").split_whitespace()
     let up = std.sys.Fs.read_text("/proc/uptime") ?? ""
@@ -164,9 +175,22 @@ priv fn metric_lines(prev: Sample, now: Sample, width: u64, panel: u64, index: u
         return ["Interface unavailable"]
     }
     let rows = device_lines(prev.disks, now.disks, elapsed, index % (now.disks.len() + 1), true)
-    for path in mount_points(std.sys.Fs.read_text("/proc/self/mounts") ?? "") {
-        let usage = capacity(path)
-        if !usage.is_empty() { rows.push("${metric_name(path)}  $usage") }
+    let mounts = disk_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "", now.disk_ids)
+    let shown = Set.new<str>()
+    for mount in mounts {
+        let usage = capacity(mount.path)
+        if usage.is_empty() { continue }
+        let line = "${metric_name(mount.path)}  $usage"
+        if !mount.id.is_empty() {
+            if !shown.insert(mount.id.clone()) { line.push(" shared I/O") }
+            else if now.disk_by_id.lookup(mount.id) is .Some(t) {
+                if prev.disk_by_id.lookup(mount.id) is .Some(last) {
+                    line.push(" R${rate(t.received, last.received, elapsed)} W${rate(t.sent, last.sent, elapsed)} KiB/s")
+                    if mount.source_only { line.push(" (source)") }
+                } else { line.push(" I/O warming") }
+            }
+        } else { line.push(" I/O --") }
+        rows.push(move line)
     }
     rows
 }

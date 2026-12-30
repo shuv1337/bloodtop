@@ -21,8 +21,11 @@ priv struct Sample {
     priv interfaces: Map<str, Traffic> = Map.new()
     priv default_interface: str = ""
     priv disks: Map<str, Traffic> = Map.new()
+    priv disk_by_id: Map<str, Traffic> = Map.new()
+    priv disk_ids: Map<str, str> = Map.new()
     priv free: u64 = 0
     priv cached: u64 = 0
+    priv shmem: u64 = 0
     priv buffers: u64 = 0
     priv swap: u64 = 0
     priv swap_free: u64 = 0
@@ -78,11 +81,13 @@ priv fn memory(mut sample: Sample, info: str) {
             "MemFree:" => sample.free = value,
             "Buffers:" => sample.buffers = value,
             "Cached:" | "SReclaimable:" => sample.cached += value,
+            "Shmem:" => sample.shmem = value,
             "SwapTotal:" => sample.swap = value,
             "SwapFree:" => sample.swap_free = value,
             _ => (),
         }
     }
+    sample.cached = delta(sample.cached, sample.shmem)
 }
 
 priv fn network(mut sample: Sample, dev: str) {
@@ -132,12 +137,20 @@ priv fn sample() -> Sample needs { std.sys.Fs, std.sys.Clock } fails { std.sys.I
         let fields = line.split_whitespace()
         if fields.len() < 13 { continue }
         let name = fields[2]
-        if !(std.sys.Fs.exists("/sys/block/$name/device") ?? false) { continue }
+        let id = "${fields[0]}:${fields[1]}"
         let received = number(fields[5]) * 512
         let sent = number(fields[9]) * 512
+        let t = Traffic { received, sent, busy_ms: number(fields[12]) }
+        s.disk_by_id.insert(id.clone(), t)
+        s.disk_ids.insert(name.clone(), id.clone())
+        if name.starts_with("dm-") {
+            let alias = (std.sys.Fs.read_text("/sys/block/$name/dm/name") ?? "").trim()
+            if !alias.is_empty() { s.disk_ids.insert("mapper/$alias", id.clone()) }
+        }
+        if !(std.sys.Fs.exists("/sys/block/$name/device") ?? false) { continue }
         s.read += received
         s.written += sent
-        s.disks.insert(name.clone(), Traffic { received, sent, busy_ms: number(fields[12]) })
+        s.disks.insert(name.clone(), t)
     }
     s
 }

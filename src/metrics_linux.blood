@@ -36,6 +36,9 @@ priv fn capacity(path: str) -> str needs { LinuxMetrics } {
         if LinuxMetrics.statvfs(cpath, mut fs) != 0 || fs.blocks == 0 { return "" }
         let used = delta(fs.blocks, fs.free)
         let unit = fs.fragment_size
-        "${percent(used, fs.blocks)}%  ${used * unit / 1048576} / ${fs.blocks * unit / 1048576} MiB"
+        let total = fs.blocks * unit
+        if total >= 1073741824 {
+            "${percent(used, fs.blocks)}% ${used * unit / 1073741824}/${total / 1073741824} GiB"
+        } else { "${percent(used, fs.blocks)}% ${used * unit / 1048576}/${total / 1048576} MiB" }
     }
 }

@@ -86,7 +86,7 @@ priv fn chart(mut out: str, b: Box, h: History, p: Palette, minimum: u64, style:
 
 priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
     let state = if v.paused { "paused" } else { "${v.cfg.interval} ms" }
-    outline(mut out, b, p, " 1 CPU  |  bloodtop   ? menu   $state ", "cpu")
+    outline(mut out, b, p, " 1 CPU | ${dash.cpu_name} | $state ", "cpu")
     let side = std.num.min(55, b.w / 2)
     let x = b.x + b.w - side
     let w = b.w - side - 4
@@ -136,7 +136,7 @@ priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
 }
 
 priv fn mem_box(mut out: str, b: Box, now: Sample, dash: Dashboard, p: Palette, style: u64) {
-    outline(mut out, b, p, " 2 MEM ", "mem")
+    outline(mut out, b, p, " 2 MEM ${now.total / 1048576} GiB ", "mem")
     let values: Vec<u64> = [delta(now.total, now.available), now.available, now.cached, now.free, delta(now.swap, now.swap_free), now.buffers]
     let keys = ["used", "available", "cached", "free", "used", "cached"]
     let names: Vec<str> = ["Used", "Avail", "Cache", "Free", "Swap", "Buffer"]
@@ -145,10 +145,11 @@ priv fn mem_box(mut out: str, b: Box, now: Sample, dash: Dashboard, p: Palette, 
         let total = if i == 4 { now.swap } else { now.total }
         put(mut out, b.x + 2, y, p.text, names[i])
         let amount = values[i] / 1024
-        let value = ""
-        value.push_u64_pad_start(amount, 6, std.text.Char(' '))
-        put(mut out, b.x + b.w - 12, y, p.title, "$value MiB")
-        if b.w > 22 { bar(mut out, b.x + 9, y, b.w - 22, percent(values[i], total), p, keys[i]) }
+        let share = percent(values[i], total)
+        let value = if amount >= 1024 { "${amount / 1024}.${amount % 1024 * 10 / 1024}GiB $share%" } else { "${amount}MiB $share%" }
+        let right = 16u64
+        put(mut out, b.x + b.w - right - 1, y, p.title, fit(value, right))
+        if b.w > 27 { bar(mut out, b.x + 9, y, b.w - 27, share, p, keys[i]) }
     }
     if b.h > 8 { chart(mut out, Box { x: b.x + 2, y: b.y + 7, w: b.w - 4, h: b.h - 8 }, dash.mem, p, 100, style, "used") }
 }

@@ -1,0 +1,49 @@
+namespace bloodtop
+
+priv struct DiskMount {
+    priv path: str
+    priv id: str
+    priv source_only: bool = false
+}
+
+priv fn mount_unescape(path: str) -> str {
+    path.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+}
+
+priv fn disk_mounts(mountinfo: str, ids: Map<str, str>) -> Vec<DiskMount> {
+    let seen = Set.new<str>()
+    let rows: Vec<DiskMount> = []
+    for line in mountinfo.lines_views() {
+        let fields = line.split_whitespace()
+        if fields.len() < 8 { continue }
+        let split: u64 = 6
+        while split < fields.len() && fields[split] != "-" { split += 1 }
+        if split + 2 >= fields.len() { continue }
+        let kind = fields[split + 1]
+        let source = fields[split + 2]
+        let path = mount_unescape(fields[4])
+        // Ignore pseudo, container overlay and remote/autofs mounts to avoid blocking statvfs.
+        if kind == "squashfs" || (!source.starts_with("/dev/") && !(kind == "overlay" && path == "/")) { continue }
+        if !seen.insert(path.clone()) { continue }
+        let id = fields[2].clone()
+        let source_only = false
+        // Btrfs mountinfo may use a pseudo device; recover the named block-device
+        // source when known, but do not pretend it represents multi-device totals.
+        if id.starts_with("0:") {
+            id = if source.starts_with("/dev/") { ids.lookup(source[5..]) ?? "" } else { "" }
+            source_only = !id.is_empty()
+        }
+        rows.push(DiskMount { path, id, source_only })
+    }
+    rows
+}
+
+test "mountinfo maps partitions and stacked aliases without dropping shared subvolume rows" {
+    let ids = Map.new<str, str>()
+    ids.insert("mapper/root", "253:0")
+    let rows = disk_mounts("1 0 0:30 / / rw - btrfs /dev/mapper/root rw\n2 1 0:30 /home /home rw - btrfs /dev/mapper/root rw\n3 1 259:1 / /mnt/my\\040disk rw - ext4 /dev/nvme0n1p1 rw\n4 1 0:31 / /mnt/nas rw - nfs host:/remote rw\n5 1 0:32 / /docker rw - overlay overlay rw\n", ids)
+    assert rows.len() == 3
+    assert rows[0].id == "253:0" && rows[0].source_only
+    assert rows[1].id == rows[0].id && rows[1].path == "/home"
+    assert rows[2].id == "259:1" && !rows[2].source_only
+}
