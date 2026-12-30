@@ -1,0 +1,23 @@
+namespace bloodtop
+
+priv fn cpu_thermal_text() -> str needs { std.sys.Fs } {
+    let summary = ""
+    for entry in std.sys.Fs.list("/sys/class/hwmon") ?? [] {
+        let root = "/sys/class/hwmon/${entry.name}"
+        let name = (std.sys.Fs.read_text("$root/name") ?? "").trim()
+        if name != "k10temp" && name != "coretemp" && name != "zenpower" { continue }
+        for item in std.sys.Fs.list(root) ?? [] {
+            if !item.name.starts_with("temp") || !item.name.ends_with("_label") { continue }
+            let label = (std.sys.Fs.read_text("$root/${item.name}") ?? "").trim()
+            // Do not label CCD sensors as individual cores.
+            if !label.starts_with("Tccd") && !label.starts_with("Tdie") && !label.starts_with("Package") && label != "Tctl" { continue }
+            let prefix = item.name[0..item.name.len() - 6]
+            let value = (try std.num.parse_i64((std.sys.Fs.read_text("$root/${prefix}_input") ?? "").trim())).ok()
+            if value is .Some(milli) {
+                if !summary.is_empty() { summary.push("  ") }
+                summary.push("${metric_name(label)} ${milli / 1000}C")
+            }
+        }
+    }
+    summary
+}

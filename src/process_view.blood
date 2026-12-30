@@ -6,6 +6,26 @@ priv struct ProcessRow {
     priv depth: u64 = 0
 }
 
+priv fn process_cpu_tenths(p: Process) -> u64 {
+    if p.cpu_tenths == 0 { p.cpu * 10 } else { p.cpu_tenths }
+}
+
+priv fn cpu_decimal(p: Process) -> str {
+    let n = process_cpu_tenths(p)
+    "${n / 10}.${n % 10}"
+}
+
+priv fn process_spark(p: Process, width: u64, ascii: bool) -> str {
+    let count = std.num.min(width, p.spark_count)
+    let out = std.text.repeat(" ", width - count)
+    let levels: Vec<str> = if ascii { [" ", ".", ".", "-", "-", "=", "=", "#", "#"] } else { [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] }
+    for i in 0..count {
+        let level = (p.spark >> ((count - 1 - i) * 4)) & 15
+        out.push(levels[std.num.min(8u64, level)])
+    }
+    out
+}
+
 priv fn process_order(a: Process, b: Process, sort: u64) -> Ordering {
     let order = match sort {
         1 => b.rss.cmp(a.rss),
@@ -15,7 +35,7 @@ priv fn process_order(a: Process, b: Process, sort: u64) -> Ordering {
         5 => b.ticks.cmp(a.ticks),
         6 => a.user.cmp(b.user),
         7 | 8 => (io_sort_value(b, sort) ?? 0).cmp(io_sort_value(a, sort) ?? 0),
-        _ => b.cpu.cmp(a.cpu),
+        _ => process_cpu_tenths(b).cmp(process_cpu_tenths(a)),
     }
     if sort == 0 && order is .Equal && a.rss != b.rss { return b.rss.cmp(a.rss) }
     if order is .Equal { a.pid.cmp(b.pid) } else { order }
@@ -102,7 +122,7 @@ priv fn process_details(p: Process, uptime: u64, width: u64, clock_hz: u64) -> V
     let lines: Vec<str> = [
         "PID ${p.pid}  ${p.name}  [${p.state}]  USER ${p.user}",
         "Parent ${p.parent}   Threads ${p.threads}   Nice ${p.nice}",
-        "CPU ${p.cpu}%   RSS ${p.rss} KiB   Time ${process_time(p.ticks / clock_hz)}",
+        "CPU ${cpu_decimal(p)}%   RSS ${p.rss} KiB   Time ${process_time(p.ticks / clock_hz)}",
         "Runtime ${process_time(elapsed)}",
     ]
     if p.io is .Some(io) {
@@ -118,7 +138,7 @@ priv fn process_details(p: Process, uptime: u64, width: u64, clock_hz: u64) -> V
     lines
 }
 
-priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u64, selected: u64, sort: u64, reverse: bool, tree: bool, filter: str, detail: bool) -> Vec<str> {
+priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u64, selected: u64, sort: u64, reverse: bool, tree: bool, filter: str, detail: bool, ascii: bool = false) -> Vec<str> {
     if width == 0 || height == 0 { return [] }
     let rows = process_rows(ps, sort, reverse, tree, filter)
     if rows.is_empty() { return ["No matching processes"] }
@@ -127,10 +147,26 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
         let lines = process_details(ps.rows[rows[active].index], ps.uptime, width, ps.clock_hz)
         return [line[0..std.num.min(width, line.len())].clone() for line in lines[0..std.num.min(height, lines.len())]]
     }
-    let wide = width >= 80
+    let wide = width >= 48 && !tree
     let io = sort >= 7
-    let header = if io { "     PID S  CPU% READ KiB/s WRITE KiB/s PROCESS" } else if wide { "     PID S  CPU%  RSS MiB USER      THR  CPU TIME  PROCESS" }
-        else { "     PID S  CPU%  RSS MiB USER      PROCESS" }
+    let prog = if width >= 72 { 13u64 } else { 10u64 }
+    let graph_w = if width >= 72 { 8u64 } else { 5u64 }
+    let user_w = if width >= 72 { 7u64 } else { 5u64 }
+    let mem_w = if width >= 72 { 8u64 } else { 6u64 }
+    let cpu_w = 7u64
+    let comm = delta(width, 12 + prog + user_w + mem_w + graph_w + cpu_w)
+    let header = if io { "     PID S  CPU% READ KiB/s WRITE KiB/s PROCESS" }
+        else if wide {
+            let h = "     PID "
+            h.push_pad_end("Program", prog, std.text.Char(' '))
+            if comm >= 7 { h.push(" "); h.push_pad_end("Command", comm, std.text.Char(' ')) }
+            h.push(" ")
+            h.push_pad_end("User", user_w, std.text.Char(' '))
+            h.push_pad_start("MemB", mem_w, std.text.Char(' '))
+            h.push(std.text.repeat(" ", graph_w + 1))
+            h.push_pad_start("CPU%", cpu_w, std.text.Char(' '))
+            h
+        } else { "     PID S  CPU%  RSS MiB USER      PROCESS" }
     let lines: Vec<str> = [header[0..std.num.min(width, header.len())].clone()]
     let start = if active + 2 > height { active + 2 - height } else { 0 }
     let fill = std.text.Char(' ')
@@ -140,8 +176,22 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
         loads.push(p.cpu)
         let line = if i == active { ">" } else { " " }
         line.push_u64_pad_start(p.pid, 7, fill)
+        if wide && !io {
+            line.push(" ")
+            line.push_pad_end(fit_cells(p.name, prog), prog, fill)
+            if comm >= 7 { line.push(" "); line.push_pad_end(fit_cells(p.command, comm), comm, fill) }
+            line.push(" ")
+            line.push_pad_end(fit_cells(p.user, user_w), user_w, fill)
+            let mem = if p.rss >= 1048576 { "${p.rss / 1048576}.${p.rss % 1048576 * 10 / 1048576}G" } else if p.rss >= 1024 { "${p.rss / 1024}M" } else { "${p.rss}K" }
+            line.push_pad_start(mem, mem_w, fill)
+            line.push(" ")
+            line.push(process_spark(p, graph_w, ascii))
+            line.push_pad_start(cpu_decimal(p), cpu_w, fill)
+            lines.push(fit_cells(line, width))
+            continue
+        }
         line.push(" ${p.state}")
-        line.push_u64_pad_start(p.cpu, 6, fill)
+        line.push_pad_start(cpu_decimal(p), 6, fill)
         if io {
             line.push_pad_start(io_column(io_sort_value(p, 7)), 11, fill)
             line.push_pad_start(io_column(io_sort_value(p, 8)), 12, fill)
@@ -149,10 +199,7 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
             line.push_u64_pad_start(p.rss / 1024, 9, fill)
             line.push(" ")
             line.push_pad_end(p.user[0..std.num.min(p.user.len(), 8)], 8, fill)
-            if wide {
-                line.push_u64_pad_start(p.threads, 5, fill)
-                line.push_pad_start(process_time(p.ticks / ps.clock_hz), 10, fill)
-            }
+
         }
         line.push("  ")
         if tree {
@@ -164,7 +211,7 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
             line.push("  ")
             line.push(p.command)
         }
-        lines.push(line[0..std.num.min(line.len(), width)].clone())
+        lines.push(fit_cells(line, width))
     }
     lines
 }

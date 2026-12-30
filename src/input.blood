@@ -28,6 +28,7 @@ priv struct View {
     priv notice: str = ""
     priv network: u64 = 0
     priv disk: u64 = 0
+    priv gpu: u64 = 0
     priv core: u64 = 0
     priv bottom: u64 = 0
     priv first_row: u64 = 0
@@ -225,6 +226,7 @@ priv fn handle(mut v: View, mut ps: Processes, key: str, dir: str) -> bool needs
         " " => v.paused = !v.paused,
         "n" => v.network += 1,
         "d" => v.disk += 1,
+        "G" => v.gpu += 1,
         "a" => v.core += 1,
         "\x1b" => {
             if v.detail { v.detail = false } else if !v.filter.is_empty() { v.filter = "" } else { v.mode = .Menu; v.overlay_scroll = 0 }

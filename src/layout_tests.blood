@@ -56,3 +56,15 @@ test "menu help and options are distinct centered overlays" {
         if mode is .Options { assert rendered.contains("OPTIONS") && rendered.contains("Save settings") }
     }
 }
+
+test "rich GPU panel keeps full model name, gauges and history in a shorter CPU layout" {
+    let hardware = Hardware { nvidia_detail: nvidia_metrics("0, NVIDIA Test GPU Model, 37, 8192, 16384, 56, 41.50, 3, 2, 1300, 800, P5, 6, 250") }
+    let dash = Dashboard { panels: [["CPU"], ["MEM"], ["NET"], ["DISK"], ["GPU0"]], hardware, ps: process_fixture(), cpu_name: "Test CPU", cpu_sensors: "Tctl 70C  Tccd1 65C" }
+    let now = Sample { time: 1, total: 1048576, available: 500000 }
+    let v = View { cfg: Settings {} }
+    let text = frame(mut v, dash, now, 120, 50, true)
+    assert text.contains("NVIDIA Test GPU Model") && text.contains("GPU LOAD HISTORY")
+    assert text.contains("8.0G/16.0G") && text.contains("VRAM")
+    assert text.contains("Tccd1 65C") && text.contains("Program")
+    assert v.first_row > 18 && v.task_right <= 120
+}

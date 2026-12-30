@@ -13,6 +13,9 @@ priv struct Process {
     priv threads: u64 = 0
     priv nice: i64 = 0
     priv cpu: u64 = 0
+    priv cpu_tenths: u64 = 0
+    priv spark: u64 = 0
+    priv spark_count: u64 = 0
     priv user: str = ""
     priv command: str = ""
     priv io: Option<ProcessIo> = .None
@@ -107,7 +110,10 @@ priv fn refresh(mut ps: Processes) needs { std.sys.Fs, std.sys.Clock, std.os.Lib
             let old = ps.rows[i]
             if old.started == p.started && old.name == p.name {
                 if time > ps.time && p.ticks >= old.ticks {
-                    p.cpu = cpu_percent(p.ticks - old.ticks, time - ps.time, ps.clock_hz)
+                    p.cpu_tenths = cpu_percent_tenths(p.ticks - old.ticks, time - ps.time, ps.clock_hz)
+                    p.cpu = p.cpu_tenths / 10
+                    p.spark = (old.spark << 4) | std.num.min(8, (p.cpu + 12) / 13)
+                    p.spark_count = std.num.min(16, old.spark_count + 1)
                 }
                 p.io = ps.rows[i].io
                 p.user = std.mem.take(mut ps.rows[i].user)

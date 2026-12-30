@@ -3,6 +3,7 @@ namespace bloodtop
 priv struct Dashboard {
     priv cores: Vec<u64> = []
     priv cpu_name: str = ""
+    priv cpu_sensors: str = ""
     priv load: u64 = 0
     priv rx: u64 = 0
     priv tx: u64 = 0
@@ -15,6 +16,8 @@ priv struct Dashboard {
     priv net: History = History {}
     priv disk: History = History {}
     priv gpu: History = History {}
+    priv gpu_vram: History = History {}
+    priv gpu_mem: History = History {}
     priv panels: Vec<Vec<str>> = []
     priv hardware: Hardware = Hardware {}
     priv ps: Processes = Processes {}
@@ -26,6 +29,7 @@ priv fn split_layout(v: View, width: u64, height: u64) -> bool {
 
 priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u64, height: u64, tick: bool) needs { std.sys.Fs, std.sys.Process, LinuxMetrics } {
     if dash.cpu_name.is_empty() { dash.cpu_name = cpu_model() }
+    if tick { dash.cpu_sensors = cpu_thermal_text() }
     let elapsed = delta(now.time, prev.time)
     let ticks = delta(now.ticks, prev.ticks)
     let busy = percent(delta(ticks, delta(now.idle, prev.idle)), ticks)
@@ -108,6 +112,11 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
     if visible(v.cfg, 6) {
         let hw = hardware_lines(mut dash.hardware)
         if !hw.is_empty() {
+            if tick && !dash.hardware.nvidia_detail.is_empty() {
+                let gpu = dash.hardware.nvidia_detail[0]
+                if gpu_vram_pct(gpu) is .Some(n) { record(mut dash.gpu_vram, n) }
+                if gpu.mem_load is .Some(n) { record(mut dash.gpu_mem, n) }
+            }
             if tick {
                 for device in hw {
                     let fields = device.split("  ")
@@ -230,7 +239,7 @@ priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u6
             v.first_row = row
             v.page = height - row - 1
             let loads: Vec<u64> = []
-            let lines = process_lines(mut loads, dash.ps, width, height - row, v.selected, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter, v.detail)
+            let lines = process_lines(mut loads, dash.ps, width, height - row, v.selected, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter, v.detail, v.cfg.graph == 2)
             for line in lines {
                 if row >= height { break }
                 let color = if row == v.first_row { accent } else if line.starts_with(">") { colors.selected } else { colors.text }

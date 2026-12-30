@@ -1,0 +1,59 @@
+namespace bloodtop
+
+priv struct GpuMetrics {
+    priv index: u64
+    priv name: str
+    priv load: Option<u64> = .None
+    priv vram_used: Option<u64> = .None
+    priv vram_total: Option<u64> = .None
+    priv temp: Option<u64> = .None
+    priv power: Option<u64> = .None
+    priv power_limit: Option<u64> = .None
+    priv enc: Option<u64> = .None
+    priv dec: Option<u64> = .None
+    priv clock: Option<u64> = .None
+    priv mem_clock: Option<u64> = .None
+    priv mem_load: Option<u64> = .None
+    priv pstate: str = ""
+}
+priv fn gpu_number(value: str) -> Option<u64> {
+    let v = value.trim()
+    let end = v.find(".") ?? v.len()
+    (try std.num.parse_u64(v[0..end])).ok()
+}
+priv fn nvidia_metrics(text: str) -> Vec<GpuMetrics> {
+    let rows: Vec<GpuMetrics> = []
+    for line in text.lines() {
+        let f = line.split(",")
+        if f.len() != 14 { continue }
+        let .Some(index) = gpu_number(f[0]) else { continue }
+        rows.push(GpuMetrics {
+            index, name: metric_name(f[1].trim()), load: gpu_number(f[2]),
+            vram_used: gpu_number(f[3]), vram_total: gpu_number(f[4]),
+            temp: gpu_number(f[5]), power: gpu_number(f[6]),
+            enc: gpu_number(f[7]), dec: gpu_number(f[8]), clock: gpu_number(f[9]),
+            mem_clock: gpu_number(f[10]), pstate: metric_name(f[11].trim()),
+            mem_load: gpu_number(f[12]), power_limit: gpu_number(f[13])
+        })
+    }
+    rows
+}
+
+priv fn gpu_vram_pct(gpu: GpuMetrics) -> Option<u64> {
+    let .Some(used) = gpu.vram_used else { return .None }
+    let .Some(total) = gpu.vram_total else { return .None }
+    if total == 0 { return .None }
+    .Some(percent(used, total))
+}
+
+priv fn gpu_label(value: Option<u64>, unit: str) -> str {
+    let .Some(n) = value else { return "--" }
+    "$n$unit"
+}
+
+test "typed NVIDIA data retains identity and reports unavailable sensors" {
+    let rows = nvidia_metrics("0, Test GPU, 37, 128, 8192, 56, 41.50, [N/A], 2, 1300, 800, P5, 6, 250")
+    assert rows.len() == 1 && rows[0].name == "Test GPU"
+    assert rows[0].enc is .None && rows[0].mem_load == .Some(6)
+    assert rows[0].power_limit == .Some(250) && gpu_vram_pct(rows[0]) == .Some(1)
+}

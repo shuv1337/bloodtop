@@ -1,0 +1,93 @@
+namespace bloodtop
+
+priv fn short_kib(n: u64) -> str {
+    if n >= 1048576 { "${n / 1048576}.${n % 1048576 * 10 / 1048576}G" }
+    else if n >= 1024 { "${n / 1024}.${n % 1024 * 10 / 1024}M" }
+    else { "${n}K" }
+}
+
+priv fn volume_mib(n: u64) -> str {
+    if n >= 1048576 { "${n / 1048576}.${n % 1048576 * 10 / 1048576}T" }
+    else if n >= 1024 { "${n / 1024}.${n % 1024 * 10 / 1024}G" }
+    else { "${n}M" }
+}
+
+priv fn capacity_part(value: str) -> str {
+    let fields = value.split("/")
+    if fields.len() == 2 { return fields[1].clone() }
+    value.clone()
+}
+
+priv fn disk_compact(line: str, width: u64) -> str {
+    let groups = line.split("  ")
+    let fields = line.split_whitespace()
+    if fields.len() >= 8 && fields[1] == "R" && fields[3] == "W" {
+        return "${fields[0]}  R${short_kib(number(fields[2]))} W${short_kib(number(fields[4]))} ${fields[6]}"
+    }
+    if groups.len() < 2 { return line.clone() }
+    let name = groups[0]
+    let tail = groups[1].split_whitespace()
+    if tail.len() < 3 { return line.clone() }
+    let name_width = std.num.max(6, width / 3)
+    let shown = if name.len() > name_width {
+        let parts = name.split("/")
+        fit_cells(parts[parts.len() - 1], name_width)
+    } else { name.clone() }
+    let scale = if tail[2] == "GiB" { 1024u64 } else { 1u64 }
+    let total = volume_mib(number(capacity_part(tail[1])) * scale)
+    let out = "$shown ${tail[0]} $total"
+    if tail.len() >= 5 && tail[3].starts_with("R") && tail[4].starts_with("W") {
+        out.push(" R${short_kib(number(tail[3][1..]))} W${short_kib(number(tail[4][1..]))}")
+        if tail.len() > 6 && tail[6] == "(source)" { out.push("*") }
+    } else if tail.len() >= 4 && tail[3] == "shared" { out.push(" shared") }
+    else if tail.len() >= 4 && tail[3] == "I/O" { out.push(" I/O --") }
+    out
+}
+
+priv fn network_compact(line: str) -> str {
+    if line.starts_with("Total ") {
+        let fields = line.split_whitespace()
+        if fields.len() >= 7 {
+            return "Total ↓${volume_mib(number(fields[1]))} ↑${volume_mib(number(fields[4]))}"
+        }
+    }
+    let down = line.find(" down ") ?? line.len()
+    line[0..down].clone()
+}
+
+test "left column telemetry stays concise and uses actual units" {
+    assert disk_compact("nvme1n1 R 284544 W 4115 KiB/s 54% busy", 40) == "nvme1n1  R277.8M W4.0M 54%"
+    assert disk_compact("/var/cache/pacman/pkg  85% 1594/1860 GiB shared I/O", 40) == "pkg 85% 1.8T shared"
+    assert network_compact("Auto eth0 192.0.2.1 down 72 up 47 KiB/s") == "Auto eth0 192.0.2.1"
+}
+
+priv fn disk_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, dense: bool) {
+    outline(mut out, b, p, " 4 DISK (*source) ", "mem")
+    let y = b.y + 1
+    let limit = b.y + b.h - 1
+    let width = b.w - 4
+    let has_mounts = for row in dash.panels[3] {
+        if row.trim().starts_with("/") { break true }
+    } else { false }
+    for i in 1..dash.panels[3].len() {
+        if y >= limit { break }
+        let raw = dash.panels[3][i].trim()
+        if dense && has_mounts && !raw.starts_with("/") { continue }
+        let line = disk_compact(raw, width)
+        if dense {
+            let split = line.find(" R") ?? line.find(" shared") ?? line.find(" I/O") ?? line.len()
+            put(mut out, b.x + 2, y, p.title, fit(line[0..split], width))
+            y += 1
+            if split < line.len() && y < limit {
+                put(mut out, b.x + 2, y, p.text, fit(line[split..].trim(), width))
+                y += 1
+            }
+        } else {
+            put(mut out, b.x + 2, y, p.text, fit(line, width))
+            y += 1
+        }
+    }
+    if y < limit {
+        chart(mut out, Box { x: b.x + 2, y, w: width, h: limit - y }, dash.disk, p, 1, style, "used")
+    }
+}

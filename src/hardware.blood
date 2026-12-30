@@ -48,6 +48,7 @@ priv struct Hardware {
     priv gpus: Vec<Gpu> = []
     priv nvidia: bool = false
     priv cached_nvidia: Vec<str> = []
+    priv nvidia_detail: Vec<GpuMetrics> = []
     priv previous_ms: u64 = 0
     priv until_scan: u64 = 0
 }
@@ -69,6 +70,7 @@ priv fn hardware_lines(mut hw: Hardware) -> Vec<str> needs { std.sys.Fs, std.sys
         hw.gpus = move devices
         hw.nvidia = std.sys.Fs.exists("/proc/driver/nvidia/version") ?? false
         hw.cached_nvidia.clear()
+        hw.nvidia_detail.clear()
         let supplies = std.sys.Fs.list("/sys/class/power_supply") ?? []
         for supply in supplies {
             let path = "/sys/class/power_supply/${supply.name}"
@@ -78,7 +80,11 @@ priv fn hardware_lines(mut hw: Hardware) -> Vec<str> needs { std.sys.Fs, std.sys
         }
         hw.until_scan = 60
     }
-    if hw.nvidia && hw.until_scan % 5 == 0 { hw.cached_nvidia = nvidia_lines() }
+    if hw.nvidia && hw.until_scan % 5 == 0 {
+        let raw = nvidia_query()
+        hw.cached_nvidia = nvidia_rows(raw)
+        hw.nvidia_detail = nvidia_metrics(raw)
+    }
     hw.until_scan -= 1
     let lines: Vec<str> = []
     for path in hw.batteries {

@@ -59,3 +59,16 @@ test "I/O columns rank known rates and leave unavailable entries at bottom in bo
     assert ps.rows[forward[0].index].pid == 3 && ps.rows[backward[0].index].pid == 4
     assert ps.rows[forward[2].index].pid == 2 && ps.rows[backward[2].index].pid == 2
 }
+
+test "process sparkline and decimal columns fit small terminal cell widths" {
+    let ps = process_fixture()
+    ps.rows[0].cpu_tenths = 152
+    ps.rows[0].spark = 0x12348
+    ps.rows[0].spark_count = 5
+    let loads: Vec<u64> = []
+    let lines = process_lines(mut loads, ps, 52, 8, 0, 2, false, false, "", false)
+    assert lines[0].contains("Program")
+    for row in lines { assert cell_count(row) <= 52 }
+    assert process_spark(ps.rows[0], 5, false) == "▁▂▃▄█"
+    assert cpu_decimal(ps.rows[0]) == "15.2"
+}

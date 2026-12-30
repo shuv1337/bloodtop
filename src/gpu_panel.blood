@@ -1,0 +1,50 @@
+namespace bloodtop
+
+priv fn gpu_meter(mut out: str, b: Box, row: u64, label: str, value: Option<u64>, display: str, p: Palette, color: str) {
+    let label_w = 5u64
+    let value_w = 12u64
+    put(mut out, b.x, row, p.title, label)
+    if b.w > label_w + value_w + 2 {
+        let width = b.w - label_w - value_w - 2
+        if value is .Some(n) { bar(mut out, b.x + label_w, row, width, std.num.min(100, n), p, color) }
+        else { put(mut out, b.x + label_w, row, p.muted, std.text.repeat("·", width)) }
+    }
+    let field = ""
+    field.push_pad_start(fit(display, value_w), value_w, std.text.Char(' '))
+    put(mut out, b.x + b.w - value_w, row, p.text, field)
+}
+
+priv fn gib_from_mib(mib: Option<u64>) -> str {
+    let .Some(n) = mib else { return "--" }
+    "${n / 1024}.${n % 1024 * 10 / 1024}G"
+}
+
+priv fn rich_gpu_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, selected: u64) {
+    let n = dash.hardware.nvidia_detail.len()
+    if n == 0 { return }
+    let gpu = dash.hardware.nvidia_detail[selected % n]
+    outline(mut out, b, p, " 6 GPU${gpu.index} | ${gpu.name} ", "gpu")
+    let width = std.num.max(37, b.w * 49 / 100)
+    let right = Box { x: b.x + b.w - width - 2, y: b.y + 1, w: width, h: b.h - 2 }
+    let left = Box { x: b.x + 2, y: b.y + 2, w: b.w - width - 6, h: b.h - 3 }
+    put(mut out, left.x, b.y + 1, p.title, " GPU LOAD HISTORY  ${gpu_label(gpu.clock, " MHz")} ")
+    // History is sampled for GPU0; never imply it belongs to another card.
+    if selected % n == 0 { chart(mut out, left, dash.gpu, p, 100, style, "gpu") }
+    else { put(mut out, left.x, left.y, p.muted, "History: select GPU0") }
+    let y = right.y
+    gpu_meter(mut out, right, y, "GPU", gpu.load, "${gpu_label(gpu.load, "%")} ${gpu_label(gpu.temp, "C")}", p, "gpu")
+    let power_pct: Option<u64> = .None
+    if gpu.power is .Some(w) { if gpu.power_limit is .Some(limit) { if limit > 0 { power_pct = .Some(percent(w, limit)) } } }
+    gpu_meter(mut out, right, y + 1, "PWR", power_pct, "${gpu_label(gpu.power, "W")} ${gpu.pstate}", p, "gpu")
+    gpu_meter(mut out, right, y + 2, "ENC", gpu.enc, gpu_label(gpu.enc, "%"), p, "gpu")
+    gpu_meter(mut out, right, y + 3, "DEC", gpu.dec, gpu_label(gpu.dec, "%"), p, "gpu")
+    gpu_meter(mut out, right, y + 4, "VRAM", gpu_vram_pct(gpu), "${gib_from_mib(gpu.vram_used)}/${gib_from_mib(gpu.vram_total)}", p, "used")
+    if right.h > 5 {
+        put(mut out, right.x, y + 5, p.muted, fit("memory ${gpu_label(gpu.mem_load, "%")}  ${gpu_label(gpu.mem_clock, " MHz")}  VRAM ${gpu_label(gpu_vram_pct(gpu), "%")}", right.w))
+    }
+    if right.h > 6 && selected % n == 0 {
+        let label = "VRAM "
+        put(mut out, right.x, y + 6, p.title, label)
+        chart(mut out, Box { x: right.x + 6, y: y + 6, w: right.w - 6, h: right.h - 6 }, dash.gpu_vram, p, 100, style, "used")
+    }
+}

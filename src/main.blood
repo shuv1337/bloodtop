@@ -123,7 +123,7 @@ pub fn main() -> u8 needs {
                 i += 1
             },
             "-h" | "--help" => { std.sys.Stdio.write_out(usage())?; return 0 },
-            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1\n")?; return 0 },
+            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1-shuv.preview2\n")?; return 0 },
             "--btop-keys" => v.btop_keys = true,
             "--no-mouse" => v.cfg.mouse = false,
             "-t" | "--tty_on" => { v.custom = .None; v.cfg.graph = 2; v.cfg.theme = 3 },
