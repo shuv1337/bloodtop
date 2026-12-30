@@ -149,11 +149,19 @@ priv fn metric_lines(prev: Sample, now: Sample, width: u64, panel: u64, index: u
         ]
     }
     if panel == 3 {
-        let nic = index % (now.interfaces.len() + 1)
-        if nic == 0 {
-            return ["${now.interfaces.len()} interfaces  ${now.rx / 1048576} MiB down  ${now.tx / 1048576} MiB up"]
+        let selected = selected_interface(now, index)
+        if selected.is_empty() {
+            return ["Aggregate ${now.interfaces.len()} interfaces (may overlap)", "${now.rx / 1048576} MiB down  ${now.tx / 1048576} MiB up"]
         }
-        return device_lines(prev.interfaces, now.interfaces, elapsed, nic, false)
+        let names = now.interfaces.keys_view()
+        for i in 0..names.len() {
+            if names[i] == selected {
+                let lines = device_lines(prev.interfaces, now.interfaces, elapsed, i + 1, false)
+                if index % (now.interfaces.len() + 2) == 0 && !lines.is_empty() { lines[0] = "Auto  ${lines[0]}" }
+                return lines
+            }
+        }
+        return ["Interface unavailable"]
     }
     let rows = device_lines(prev.disks, now.disks, elapsed, index % (now.disks.len() + 1), true)
     for path in mount_points(std.sys.Fs.read_text("/proc/self/mounts") ?? "") {

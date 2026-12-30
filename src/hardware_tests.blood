@@ -61,3 +61,9 @@ test "DRM engine time is counted once per visible client and normalized by video
     drm_client(mut foreign, "0000:01:00.0", "1", second)
     assert foreign.is_empty()
 }
+
+test "named NVIDIA telemetry includes core memory clock and pstate" {
+    let rows = nvidia_rows("0, NVIDIA Test GPU, 37, 128, 8192, 56, 41.50, [N/A], 2, 1300, 800, P5")
+    assert rows.len() == 1
+    assert rows[0].contains("NVIDIA Test GPU") && rows[0].contains("1300 MHz core") && rows[0].contains("800 MHz mem") && rows[0].ends_with("P5")
+}

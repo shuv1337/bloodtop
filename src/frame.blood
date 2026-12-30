@@ -13,6 +13,7 @@ priv struct Dashboard {
     priv mem: History = History {}
     priv net: History = History {}
     priv disk: History = History {}
+    priv gpu: History = History {}
     priv panels: Vec<Vec<str>> = []
     priv hardware: Hardware = Hardware {}
     priv ps: Processes = Processes {}
@@ -32,8 +33,7 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
     let tx = rate(now.tx, prev.tx, elapsed)
     let read = rate(now.read, prev.read, elapsed)
     let written = rate(now.written, prev.written, elapsed)
-    let nic = v.network % (now.interfaces.len() + 1)
-    let name = if nic == 0 { "" } else { now.interfaces.keys_view()[nic - 1].clone() }
+    let name = selected_interface(now, v.network)
     if name != dash.interface {
         dash.net = History {}
         dash.upload = History {}
@@ -106,6 +106,15 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
     if visible(v.cfg, 6) {
         let hw = hardware_lines(mut dash.hardware)
         if !hw.is_empty() {
+            if tick {
+                for device in hw {
+                    let fields = device.split("  ")
+                    if fields.len() >= 3 && fields[0].starts_with("GPU") && fields[2].ends_with("%") {
+                        let value = (try std.num.parse_u64(fields[2][0..fields[2].len() - 1])).ok()
+                        if value is .Some(n) { record(mut dash.gpu, std.num.min(n, 100)); break }
+                    }
+                }
+            }
             let devices: Vec<str> = []
             for line in hw { devices.push("    $line") }
             dash.panels.push(move devices)
@@ -123,7 +132,7 @@ priv fn prompt(v: View) -> str {
             let action = if v.signal == 0 { "nice ${v.nice}" } else { "signal ${v.signal}" }
             " Send $action to ${p.pid} ${p.name}?  y confirm / any key cancel"
         },
-        _ => if v.notice.is_empty() { " ? menu   / filter   s sort   t tree   Enter inspect   q quit" } else { " ${v.notice}" },
+        _ => if v.notice.is_empty() { " Esc menu   ? help   o options   / filter   i I/O   Enter inspect   q quit" } else { " ${v.notice}" },
     }
 }
 
@@ -173,8 +182,10 @@ priv fn frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64
 
 priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool, colors: Palette) -> str {
     v.task_right = 0
-    if live && split_layout(v, width, height) && !(v.mode is .Menu) {
-        return wide_frame(mut v, dash, now, width, height, colors)
+    if live && split_layout(v, width, height) {
+        let out = wide_frame(mut v, dash, now, width, height, colors)
+        if is_overlay(v.mode) { paint_overlay(mut out, mut v, width, height, colors) }
+        return out
     }
     let accent = colors.title
     let out = ""
@@ -188,13 +199,7 @@ priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u6
     v.bottom = height
     v.first_row = 0
     let row: u64 = 2
-    if v.mode is .Menu {
-        for line in menu(v.cfg) {
-            if row >= height { break }
-            paint(mut out, row, line, width, if row == 2 || row == 9 { accent } else { colors.text }, live)
-            row += 1
-        }
-    } else {
+    {
         let tasks = visible(v.cfg, 5)
         let budget = if tasks { height - std.num.min(10, height - 7) } else { height - 2 }
         let extra = delta(budget, dash.panels.len())
@@ -240,6 +245,7 @@ priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u6
     if live {
         out.push("\x1b[${row};1H\x1b[J")
         paint(mut out, height, prompt(v), width, accent, live)
+        if is_overlay(v.mode) { paint_overlay(mut out, mut v, width, height, colors) }
     }
     out
 }

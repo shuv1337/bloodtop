@@ -192,7 +192,8 @@ priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
             continue
         }
         let name = "${parts[0]}  ${parts[1]}"
-        put(mut out, b.x + 2, y, p.title, fit(name, 17))
+        let label_width = if b.w >= 88 { 37u64 } else { 17u64 }
+        put(mut out, b.x + 2, y, p.title, fit(name, label_width))
         let detail = ""
         let load: Option<u64> = .None
         for i in 2..parts.len() {
@@ -208,11 +209,12 @@ priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
         let room = y + 1 + devices < b.y + b.h - 1
         if load is .Some(value) {
             let level = std.num.min(value, 100)
-            let width = if room { b.w - 29 } else { 9 }
-            bar(mut out, b.x + 20, y, width, level, p, "gpu")
-            put(mut out, b.x + 21 + width, y, p.text, "$level%")
+            let bar_x = b.x + label_width + 3
+            let width = if room { b.w - label_width - 12 } else { 9 }
+            bar(mut out, bar_x, y, width, level, p, "gpu")
+            put(mut out, bar_x + 1 + width, y, p.text, "$level%")
         } else {
-            put(mut out, b.x + 20, y, p.muted, "Load unavailable")
+            put(mut out, b.x + label_width + 3, y, p.muted, "Load unavailable")
         }
         if !detail.is_empty() {
             if room { y += 1 }
@@ -227,15 +229,26 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     let out = ""
     v.bottom = height
     let top = std.num.clamp(height / 3, 8, 16)
-    let lower = height - top - 1
-    let start = if v.cfg.cpu_bottom { 1 } else { top + 1 }
+    let total_lower = height - top - 1
+    let has_hw = dash.panels.len() > 4 && !dash.panels[4].is_empty()
+    let full_hw = if has_hw && height >= 35 { std.num.min(9, std.num.max(6, dash.panels[4].len() * 2 + 3)) } else { 0 }
+    let lower = total_lower - full_hw
+    let start = (if v.cfg.cpu_bottom { 1 } else { top + 1 }) + full_hw
     let side = std.num.clamp(width * v.cfg.split / 100, 39, width - 48)
     let x = if v.cfg.mirrored { width - side + 1 } else { 1 }
     let tasks = if v.cfg.mirrored { 1 } else { side + 1 }
-    let cpu_y = if v.cfg.cpu_bottom { lower + 1 } else { 1 }
+    let cpu_y = if v.cfg.cpu_bottom { total_lower + 1 } else { 1 }
     cpu_box(mut out, Box { x: 1, y: cpu_y, w: width, h: top }, dash, v, p)
+    if full_hw > 0 {
+        let gpu_y = if v.cfg.cpu_bottom { 1 } else { top + 1 }
+        let detail_width = std.num.clamp(width * 2 / 3, 58, width - 20)
+        device_box(mut out, Box { x: 1, y: gpu_y, w: detail_width, h: full_hw }, dash.panels[4], p)
+        let graph_box = Box { x: detail_width + 1, y: gpu_y, w: width - detail_width, h: full_hw }
+        outline(mut out, graph_box, p, " GPU LOAD HISTORY ", "gpu")
+        chart(mut out, Box { x: graph_box.x + 2, y: graph_box.y + 1, w: graph_box.w - 4, h: graph_box.h - 2 }, dash.gpu, p, 100, v.cfg.graph, "gpu")
+    }
     let task_width = width - side
-    let hw = if dash.panels.len() > 4 { std.num.min(lower - 6, dash.panels[4].len() * 2 + 2) } else { 0 }
+    let hw = if has_hw && full_hw == 0 { std.num.min(lower - 6, dash.panels[4].len() * 2 + 2) } else { 0 }
     if hw > 0 {
         let rows = dash.panels[4]
         let size = rows.len() + 2

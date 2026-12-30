@@ -42,3 +42,17 @@ test "GPU load and engine details occupy separate rows" {
     assert out.contains("25%") && out.contains("video 7%   RC6 68%   600 MHz")
     assert out.contains("\x1b[4;3H")
 }
+
+test "menu help and options are distinct centered overlays" {
+    let dash = Dashboard { panels: [["CPU"], ["MEM"], ["NET"], ["DISK"]], ps: process_fixture() }
+    let now = Sample { time: 1 }
+    for mode in [Mode.Menu, Mode.Help, Mode.Options] {
+        let v = View { cfg: Settings {}, mode }
+        let rendered = frame(mut v, dash, now, 120, 40, true)
+        assert rendered.contains("PROC") && rendered.contains("worker")
+        assert v.overlay_x > 1 && v.overlay_y > 1 && v.overlay_x + v.overlay_w <= 121
+        if mode is .Menu { assert rendered.contains("BLOODTOP / MENU") && rendered.contains("Help and key reference") }
+        if mode is .Help { assert rendered.contains("HELP") && rendered.contains("I/O sort") }
+        if mode is .Options { assert rendered.contains("OPTIONS") && rendered.contains("Save settings") }
+    }
+}

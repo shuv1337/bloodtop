@@ -30,7 +30,7 @@ test "cycle past the last network interface to the totals" {
         let now = Sample { time: 1000000000 }
         network(mut now, " eth0: 1048576 1 2 3 4 5 6 7 2097152")
         let lines = metric_lines(prev, now, 80, 3, 2)
-        assert lines.len() == 1 && lines[0].contains("1 MiB down  2 MiB up")
+        assert lines.len() == 2 && lines[0].contains("Aggregate") && lines[1].contains("1 MiB down  2 MiB up")
     }
 }
 

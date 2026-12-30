@@ -1,0 +1,53 @@
+namespace bloodtop
+
+priv fn is_overlay(mode: Mode) -> bool {
+    mode is .Menu || mode is .Help || mode is .Options
+}
+
+priv fn overlay_lines(v: View) -> Vec<str> {
+    if v.mode is .Menu {
+        return [" [H]  Help and key reference", " [O]  Display and configuration", " [Esc] Back to live dashboard", "", " [Q]  Quit bloodtop"]
+    }
+    if v.mode is .Options {
+        return [
+            " [+]  Slower refresh     ${v.cfg.interval} ms",
+            " [-]  Faster refresh     ${v.cfg.interval} ms",
+            " [C]  Theme             ${theme_name(v.cfg.theme)}",
+            " [G]  Graph symbols     ${v.cfg.graph}",
+            " [M]  Mouse enabled     ${v.cfg.mouse}",
+            " [E]  Expanded          ${v.cfg.expanded}",
+            " [[]  Narrow side       ${v.cfg.split}%",
+            " []]  Widen side        ${v.cfg.split}%",
+            " [L]  Mirror tasks      ${v.cfg.mirrored}",
+            " [U]  CPU bottom        ${v.cfg.cpu_bottom}",
+            " [W]  Save settings",
+            "",
+            " 1-6 panels / 0-3 presets; Esc close"
+        ]
+    }
+    menu(v.cfg)
+}
+
+priv fn paint_overlay(mut out: str, mut v: View, width: u64, height: u64, p: Palette) {
+    let lines = overlay_lines(v)
+    let w = std.num.min(width - 4, 76)
+    let h = std.num.min(height - 2, lines.len() + 2)
+    let b = Box { x: (width - w) / 2 + 1, y: (height - h) / 2 + 1, w, h }
+    v.overlay_x = b.x
+    v.overlay_y = b.y
+    v.overlay_w = b.w
+    v.overlay_h = b.h
+    let max_scroll = delta(lines.len(), h - 2)
+    v.overlay_scroll = std.num.min(v.overlay_scroll, max_scroll)
+    let title = if v.mode is .Menu { " BLOODTOP / MENU " } else if v.mode is .Options { " OPTIONS " } else { " HELP " }
+    outline(mut out, b, p, title, "proc")
+    for i in 0..std.num.min(h - 2, lines.len() - v.overlay_scroll) {
+        let line = fit(lines[i + v.overlay_scroll], b.w - 4)
+        put(mut out, b.x + 2, b.y + i + 1, p.text, line)
+    }
+    if max_scroll > 0 {
+        put(mut out, b.x + b.w - 11, b.y + b.h - 1, p.title, " ↑↓ scroll ")
+    }
+    out.push("\x1b[0m")
+}
+
