@@ -5,12 +5,17 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
     std.os.Libc, LinuxMetrics, ProcessControl
 } fails { std.sys.IoError, std.Malformed } {
     let dash = Dashboard {}
+    let size = LinuxMetrics.sysconf(30)
+    let hz = LinuxMetrics.sysconf(2)
+    if size < 1024 || hz <= 0 { std.sys.Stdio.eprintln("Cannot determine Linux page size or clock ticks"); return 1 }
+    dash.ps.page_kib = size.to_u64() / 1024
+    dash.ps.clock_hz = hz.to_u64()
     defer { close_stats(mut dash.ps) }
     let prev = sample()?
-    if visible(v.cfg, 5) { refresh(mut dash.ps) }
+    if visible(v.cfg, 5) { refresh(mut dash.ps); if v.cfg.sort >= 7 { sample_all_process_io(mut dash.ps) } }
     std.sys.Clock.sleep(std.time.millis(50))
     let now = sample()?
-    if visible(v.cfg, 5) { refresh(mut dash.ps) }
+    if visible(v.cfg, 5) { refresh(mut dash.ps); if v.cfg.sort >= 7 { sample_all_process_io(mut dash.ps) } }
     if !live {
         update(mut dash, prev, now, v, 110, 0, true)
         std.sys.Stdio.write_out(frame(mut v, dash, now, 110, 36, false))?
@@ -59,7 +64,11 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
             for raw in input_keys(input.view_of()) {
                 let key = if raw.starts_with("\x1b[<") { mouse_key(mut v, raw) } else { raw.clone() }
                 if key.is_empty() { continue }
+                let detail_before = v.detail
                 if handle(mut v, mut dash.ps, key, dir) { return 0 }
+                if v.detail && (!detail_before || key == "j" || key == "k" || key == "\x1b[A" || key == "\x1b[B") {
+                    if target_at(v, dash.ps) is .Some(p) { sample_process_io(mut dash.ps, p) }
+                }
                 if !visible(v.cfg, 5) { close_stats(mut dash.ps) }
                 if "0123456789!@#engad".contains(key) { redraw = true }
             }
@@ -68,20 +77,11 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
             prev = move now
             now = sample()?
             if visible(v.cfg, 5) {
-                let focus = if v.detail { target_at(v, dash.ps) } else { Option<Target>.None }
+                let focus = target_at(v, dash.ps)
                 refresh(mut dash.ps)
+                if v.cfg.sort >= 7 { sample_all_process_io(mut dash.ps) }
                 if focus is .Some(p) {
-                    let order = process_rows(dash.ps, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter)
-                    v.detail = false
-                    for i in 0..order.len() {
-                        let row = dash.ps.rows[order[i].index]
-                        if row.pid == p.pid && row.started == p.started {
-                            v.selected = i
-                            v.detail = true
-                            break
-                        }
-                    }
-                    if !v.detail { v.notice = "Process exited" }
+                    if restore_target(mut v, dash.ps, p) && v.detail && v.cfg.sort < 7 { sample_process_io(mut dash.ps, p) }
                 }
             }
             tick = true

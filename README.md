@@ -43,7 +43,7 @@ Redirecting output also produces one snapshot. The process list can include comm
 | `+` / `-` | Increase or decrease the refresh interval |
 | `/`, `Esc` | Filter, clear filter or go back |
 | Up / Down, Enter | Select and inspect a process |
-| Left / Right, `r` | Change sort field and reverse order |
+| Left / Right, `r`, `i` | Change sort field, reverse order, or toggle storage I/O read/write sort |
 | `t`, `b` | Toggle the tree and fold a branch |
 | `T`, `K`, `S`, `C` | Terminate, kill, stop or continue |
 | `x`, `N` | Send a numbered signal or set a nice value |

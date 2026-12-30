@@ -10,6 +10,7 @@ priv struct StatVfs {
 }
 
 priv extern service LinuxMetrics {
+    fn sysconf(name: i32) -> i64 = "sysconf";
     fn statvfs(path: std.ffi.CStr, mut out: StatVfs) -> i32 = "statvfs"
     fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
     fn ioctl(fd: i32, request: u64, ...mut value: std.os.SockValue) -> i32 = "ioctl"

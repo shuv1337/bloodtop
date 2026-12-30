@@ -37,3 +37,25 @@ test "folding hides only descendants of the chosen identity" {
         assert process_count(ps, "", true) == 3
     }
 }
+
+test "selection follows process identity across sort and refresh" {
+    let ps = process_fixture()
+    let .Some(target) = process_target(ps, 0, 0, false, false, "") else { assert false; return }
+    assert target.pid == 3
+    let v = View { cfg: Settings { sort: 1 } }
+    assert restore_target(mut v, ps, target)
+    assert v.selected == 1
+    ps.rows[1].started = 999
+    assert !restore_target(mut v, ps, target)
+    assert !v.detail
+}
+
+test "I/O columns rank known rates and leave unavailable entries at bottom in both directions" {
+    let ps = process_fixture()
+    ps.rows[0].io = .Some(ProcessIo { read: 1024, written: 0, time: 1, read_rate: .Some(100) })
+    ps.rows[1].io = .Some(ProcessIo { read: 4096, written: 0, time: 1, read_rate: .Some(400) })
+    let forward = process_rows(ps, 7, false, false, "")
+    let backward = process_rows(ps, 7, true, false, "")
+    assert ps.rows[forward[0].index].pid == 3 && ps.rows[backward[0].index].pid == 4
+    assert ps.rows[forward[2].index].pid == 2 && ps.rows[backward[2].index].pid == 2
+}

@@ -36,12 +36,23 @@ priv struct View {
 priv fn sort_name(sort: u64) -> str {
     match sort {
         0 => "CPU", 1 => "RSS", 2 => "PID", 3 => "name",
-        4 => "threads", 5 => "time", _ => "user",
+        4 => "threads", 5 => "time", 6 => "user", 7 => "I/O read", _ => "I/O write",
     }
 }
 
 priv fn target_at(v: View, ps: Processes) -> Option<Target> {
     process_target(ps, v.selected, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter)
+}
+
+priv fn restore_target(mut v: View, ps: Processes, target: Target) -> bool {
+    if find_target(ps, target, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter) is .Some(index) {
+        v.selected = index
+        return true
+    }
+    v.detail = false
+    v.selected = std.num.min(v.selected, delta(process_count(ps, v.filter, v.cfg.tree), 1))
+    v.notice = "Previous selection no longer visible"
+    false
 }
 
 priv fn mouse_key(mut v: View, key: str) -> str {
@@ -127,8 +138,9 @@ priv fn configure(mut v: View, key: str, dir: str) -> bool needs { std.sys.Fs } 
             if read_settings(dir, number(key)) is .Some(saved) { v.cfg = saved }
             else { v.notice = "Preset $key is empty" }
         },
-        "s" | "\x1b[C" => v.cfg.sort = (v.cfg.sort + 1) % 7,
-        "\x1b[D" => v.cfg.sort = (v.cfg.sort + 6) % 7,
+        "i" => v.cfg.sort = if v.cfg.sort == 7 { 8 } else { 7 },
+        "s" | "\x1b[C" => v.cfg.sort = (v.cfg.sort + 1) % 9,
+        "\x1b[D" => v.cfg.sort = (v.cfg.sort + 8) % 9,
         "r" => v.cfg.reverse = !v.cfg.reverse,
         "t" => v.cfg.tree = !v.cfg.tree,
         _ => return false,
@@ -157,6 +169,12 @@ priv fn handle(mut v: View, mut ps: Processes, key: str, dir: str) -> bool needs
         return false
     }
     if key == "q" || key == "Q" { return true }
+    if key == "i" || key == "s" || key == "\x1b[C" || key == "\x1b[D" || key == "r" || key == "t" {
+        let target = target_at(v, ps)
+        let _ = configure(mut v, key, dir)
+        if target is .Some(p) { let _ = restore_target(mut v, ps, p) }
+        return false
+    }
     if configure(mut v, key, dir) { return false }
     match key {
         " " => v.paused = !v.paused,

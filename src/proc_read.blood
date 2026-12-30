@@ -22,10 +22,10 @@ priv fn close_stats(mut ps: Processes) needs { std.sys.Fs } {
     }
 }
 
-priv fn parse_fd(pid: u64, move fd: std.os.Fd, keep: bool) -> Option<Process> needs { std.sys.Fs, std.os.Libc } {
+priv fn parse_fd(pid: u64, move fd: std.os.Fd, keep: bool, page_kib: u64) -> Option<Process> needs { std.sys.Fs, std.os.Libc } {
     let buf: [u8; 1024] = [0; 1024]
     let n = fd.pread(mut buf, 0) ?? 0
-    let .Some(p) = process_stat(pid, buf[0..n], 0) else {
+    let .Some(p) = process_stat(pid, buf[0..n], 0, page_kib) else {
         std.sys.Fs.close(move fd) ?? ()
         return .None
     }
@@ -34,14 +34,14 @@ priv fn parse_fd(pid: u64, move fd: std.os.Fd, keep: bool) -> Option<Process> ne
     .Some(move p)
 }
 
-priv fn read_stat(pid: u64, cached: i32, keep: bool) -> Option<Process> needs { std.sys.Fs, std.os.Libc } {
+priv fn read_stat(pid: u64, cached: i32, keep: bool, page_kib: u64) -> Option<Process> needs { std.sys.Fs, std.os.Libc } {
     if cached >= 0 {
         let old = std.os.from_raw(cached)
-        let parsed = parse_fd(pid, move old, keep)
+        let parsed = parse_fd(pid, move old, keep, page_kib)
         if parsed.is_some() { return parsed }
     }
     let fd = std.sys.Fs.open("/proc/$pid/stat", .Read) catch { std.sys.IoError { .. } => return .None }
-    parse_fd(pid, move fd, keep)
+    parse_fd(pid, move fd, keep, page_kib)
 }
 
 priv fn read_metadata(path: str, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {

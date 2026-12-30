@@ -138,7 +138,7 @@ priv fn menu(cfg: Settings) -> Vec<str> {
         " [ ] split   l move tasks left/right   u move CPU top/bottom",
         " PROCESSES",
         " Up/Down or k/j   PgUp/PgDn   Home/End   Enter details",
-        " Left/Right sort   r reverse   t tree   b fold   / filter",
+        " Left/Right sort   i storage I/O sort   r reverse   t tree   b fold   / filter",
         " T term   K kill   S stop   C continue   x signal   N nice",
         " 7/8/9 restore preset    &/*/( save preset",
         " Esc back / clear filter    ? close menu    q quit",
@@ -161,7 +161,7 @@ priv fn paint(mut out: str, row: u64, text: str, width: u64, color: str, live: b
     if live { out.push("\x1b[0m") } else { out.push("\n") }
 }
 
-priv fn frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool) -> str needs { std.sys.Fs } {
+priv fn frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool) -> str {
     let custom = std.mem.replace(mut v.custom, Option<Palette>.None)
     let text = match custom {
         .Some(colors) => render(mut v, dash, now, width, height, live, colors),
@@ -171,7 +171,7 @@ priv fn frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64
     text
 }
 
-priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool, colors: Palette) -> str needs { std.sys.Fs } {
+priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool, colors: Palette) -> str {
     v.task_right = 0
     if live && split_layout(v, width, height) && !(v.mode is .Menu) {
         return wide_frame(mut v, dash, now, width, height, colors)

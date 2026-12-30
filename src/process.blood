@@ -15,6 +15,7 @@ priv struct Process {
     priv cpu: u64 = 0
     priv user: str = ""
     priv command: str = ""
+    priv io: Option<ProcessIo> = .None
 }
 
 priv struct Processes {
@@ -25,6 +26,8 @@ priv struct Processes {
     priv time: u64 = 0
     priv capacity: u64 = 0
     priv uptime: u64 = 0
+    priv page_kib: u64 = 4
+    priv clock_hz: u64 = 100
 }
 
 priv fn process_text(data: [u8]) -> str {
@@ -35,7 +38,7 @@ priv fn process_text(data: [u8]) -> str {
     text
 }
 
-priv fn process_stat(pid: u64, data: [u8], floor: u64) -> Option<Process> {
+priv fn process_stat(pid: u64, data: [u8], floor: u64, page_kib: u64 = 4) -> Option<Process> {
     let start = std.bytes.find_byte_opt(data, '(')?
     let end = std.bytes.rfind_byte(data, ')')?
     if start >= end || end + 3 >= data.len { return .None }
@@ -55,7 +58,7 @@ priv fn process_stat(pid: u64, data: [u8], floor: u64) -> Option<Process> {
             19 => p.nice = std.bytes.parse_i64(data, 10, mut at) ?? 0,
             20 => p.threads = std.bytes.parse_u64(data, 10, mut at) ?? 0,
             22 => p.started = std.bytes.parse_u64(data, 10, mut at) ?? 0,
-            24 => p.rss = (std.bytes.parse_u64(data, 10, mut at) ?? 0) * 4,
+            24 => p.rss = (std.bytes.parse_u64(data, 10, mut at) ?? 0) * page_kib,
             _ => (),
         }
     }
@@ -99,13 +102,14 @@ priv fn refresh(mut ps: Processes) needs { std.sys.Fs, std.sys.Clock, std.os.Lib
             raw = ps.rows[i].fd
             ps.rows[i].fd = -1
         }
-        let .Some(p) = read_stat(pid, raw, rows.len() < ps.capacity) else { continue }
+        let .Some(p) = read_stat(pid, raw, rows.len() < ps.capacity, ps.page_kib) else { continue }
         if previous is .Some(i) {
             let old = ps.rows[i]
             if old.started == p.started && old.name == p.name {
                 if time > ps.time && p.ticks >= old.ticks {
-                    p.cpu = (p.ticks - old.ticks) * 1000000000 / (time - ps.time)
+                    p.cpu = cpu_percent(p.ticks - old.ticks, time - ps.time, ps.clock_hz)
                 }
+                p.io = ps.rows[i].io
                 p.user = std.mem.take(mut ps.rows[i].user)
                 p.command = std.mem.take(mut ps.rows[i].command)
             }

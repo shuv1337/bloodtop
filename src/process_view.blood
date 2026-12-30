@@ -14,6 +14,7 @@ priv fn process_order(a: Process, b: Process, sort: u64) -> Ordering {
         4 => b.threads.cmp(a.threads),
         5 => b.ticks.cmp(a.ticks),
         6 => a.user.cmp(b.user),
+        7 | 8 => (io_sort_value(b, sort) ?? 0).cmp(io_sort_value(a, sort) ?? 0),
         _ => b.cpu.cmp(a.cpu),
     }
     if sort == 0 && order is .Equal && a.rss != b.rss { return b.rss.cmp(a.rss) }
@@ -32,6 +33,16 @@ priv fn process_rows(ps: Processes, sort: u64, reverse: bool, tree: bool, filter
     }
     rows.sort_unstable_by { a, b => process_order(ps.rows[a.index], ps.rows[b.index], sort) }
     if reverse { rows.reverse() }
+    if sort >= 7 {
+        let known: Vec<ProcessRow> = []
+        let unknown: Vec<ProcessRow> = []
+        for row in rows {
+            if io_sort_value(ps.rows[row.index], sort).is_some() { known.push(row) }
+            else { unknown.push(row) }
+        }
+        for row in unknown { known.push(row) }
+        rows = move known
+    }
     if !tree { return rows }
 
     let visible = Set.new<u64>()
@@ -69,6 +80,15 @@ priv fn process_target(ps: Processes, selected: u64, sort: u64, reverse: bool, t
     .Some(Target { pid: p.pid, started: p.started, name: p.name.clone(), nice: p.nice })
 }
 
+priv fn find_target(ps: Processes, target: Target, sort: u64, reverse: bool, tree: bool, filter: str) -> Option<u64> {
+    let rows = process_rows(ps, sort, reverse, tree, filter)
+    for i in 0..rows.len() {
+        let p = ps.rows[rows[i].index]
+        if p.pid == target.pid && p.started == target.started { return .Some(i) }
+    }
+    .None
+}
+
 priv fn process_time(seconds: u64) -> str {
     let value = "${seconds / 3600}:"
     value.push_u64_pad_start(seconds / 60 % 60, 2, std.text.Char('0'))
@@ -77,20 +97,18 @@ priv fn process_time(seconds: u64) -> str {
     value
 }
 
-priv fn process_details(p: Process, uptime: u64, width: u64) -> Vec<str> needs { std.sys.Fs } {
-    let elapsed = std.num.max(uptime, p.started / 100) - p.started / 100
+priv fn process_details(p: Process, uptime: u64, width: u64, clock_hz: u64) -> Vec<str> {
+    let elapsed = std.num.max(uptime, p.started / clock_hz) - p.started / clock_hz
     let lines: Vec<str> = [
         "PID ${p.pid}  ${p.name}  [${p.state}]  USER ${p.user}",
         "Parent ${p.parent}   Threads ${p.threads}   Nice ${p.nice}",
-        "CPU ${p.cpu}%   RSS ${p.rss} KiB   Time ${process_time(p.ticks / 100)}",
+        "CPU ${p.cpu}%   RSS ${p.rss} KiB   Time ${process_time(p.ticks / clock_hz)}",
         "Runtime ${process_time(elapsed)}",
     ]
-    let io = std.sys.Fs.read_text("/proc/${p.pid}/io") ?? ""
-    for line in io.lines() {
-        if line.starts_with("read_bytes:") || line.starts_with("write_bytes:") {
-            lines.push(line.clone())
-        }
-    }
+    if p.io is .Some(io) {
+        lines.push("Storage I/O read ${io.read} B | ${io_rate_label(io.read_rate)}")
+        lines.push("Storage I/O write ${io.written} B | ${io_rate_label(io.write_rate)}")
+    } else { lines.push("Storage I/O: unavailable") }
     let at: u64 = 0
     while at < p.command.len() {
         let end = std.num.min(at + width, p.command.len())
@@ -100,17 +118,18 @@ priv fn process_details(p: Process, uptime: u64, width: u64) -> Vec<str> needs {
     lines
 }
 
-priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u64, selected: u64, sort: u64, reverse: bool, tree: bool, filter: str, detail: bool) -> Vec<str> needs { std.sys.Fs } {
+priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u64, selected: u64, sort: u64, reverse: bool, tree: bool, filter: str, detail: bool) -> Vec<str> {
     if width == 0 || height == 0 { return [] }
     let rows = process_rows(ps, sort, reverse, tree, filter)
     if rows.is_empty() { return ["No matching processes"] }
     let active = std.num.min(selected, rows.len() - 1)
     if detail {
-        let lines = process_details(ps.rows[rows[active].index], ps.uptime, width)
+        let lines = process_details(ps.rows[rows[active].index], ps.uptime, width, ps.clock_hz)
         return [line[0..std.num.min(width, line.len())].clone() for line in lines[0..std.num.min(height, lines.len())]]
     }
     let wide = width >= 80
-    let header = if wide { "     PID S  CPU%  RSS MiB USER      THR  CPU TIME  PROCESS" }
+    let io = sort >= 7
+    let header = if io { "     PID S  CPU% READ KiB/s WRITE KiB/s PROCESS" } else if wide { "     PID S  CPU%  RSS MiB USER      THR  CPU TIME  PROCESS" }
         else { "     PID S  CPU%  RSS MiB USER      PROCESS" }
     let lines: Vec<str> = [header[0..std.num.min(width, header.len())].clone()]
     let start = if active + 2 > height { active + 2 - height } else { 0 }
@@ -123,12 +142,17 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
         line.push_u64_pad_start(p.pid, 7, fill)
         line.push(" ${p.state}")
         line.push_u64_pad_start(p.cpu, 6, fill)
-        line.push_u64_pad_start(p.rss / 1024, 9, fill)
-        line.push(" ")
-        line.push_pad_end(p.user[0..std.num.min(p.user.len(), 8)], 8, fill)
-        if wide {
-            line.push_u64_pad_start(p.threads, 5, fill)
-            line.push_pad_start(process_time(p.ticks / 100), 10, fill)
+        if io {
+            line.push_pad_start(io_column(io_sort_value(p, 7)), 11, fill)
+            line.push_pad_start(io_column(io_sort_value(p, 8)), 12, fill)
+        } else {
+            line.push_u64_pad_start(p.rss / 1024, 9, fill)
+            line.push(" ")
+            line.push_pad_end(p.user[0..std.num.min(p.user.len(), 8)], 8, fill)
+            if wide {
+                line.push_u64_pad_start(p.threads, 5, fill)
+                line.push_pad_start(process_time(p.ticks / ps.clock_hz), 10, fill)
+            }
         }
         line.push("  ")
         if tree {

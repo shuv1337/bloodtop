@@ -153,7 +153,7 @@ priv fn mem_box(mut out: str, b: Box, now: Sample, dash: Dashboard, p: Palette, 
     if b.h > 8 { chart(mut out, Box { x: b.x + 2, y: b.y + 7, w: b.w - 4, h: b.h - 8 }, dash.mem, p, 100, style, "used") }
 }
 
-priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette) needs { std.sys.Fs } {
+priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette) {
     let count = process_count(dash.ps, v.filter, v.cfg.tree)
     v.selected = std.num.min(v.selected, delta(count, 1))
     let sort = sort_name(v.cfg.sort)
@@ -223,7 +223,7 @@ priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
     }
 }
 
-priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, p: Palette) -> str needs { std.sys.Fs } {
+priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, p: Palette) -> str {
     let out = ""
     v.bottom = height
     let top = std.num.clamp(height / 3, 8, 16)
