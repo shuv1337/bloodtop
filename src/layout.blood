@@ -71,16 +71,16 @@ priv fn chart(mut out: str, b: Box, h: History, p: Palette, minimum: u64, style:
     let paired = style == 0
     let width = if paired { b.w * 2 } else { b.w }
     let count = std.num.min(h.values.len(), width)
-    let start = h.next + 160 - count
+    let start = history_start(h, count)
     let peak = std.num.max(1, minimum)
-    for i in 0..count { peak = std.num.max(peak, h.values[(start + i) % 160]) }
+    for i in 0..count { peak = std.num.max(peak, h.values[(start + i) % HISTORY_CAPACITY]) }
     let steps = if paired { 4u64 } else { 8u64 }
     let base = if mirrored { 1u64 } else { 0u64 }
     let scale = b.h * steps - base
     let levels = Vec.with_capacity<u64>(width)
     for _ in count..width { levels.push(base) }
     for i in 0..count {
-        let value = h.values[(start + i) % 160]
+        let value = h.values[(start + i) % HISTORY_CAPACITY]
         levels.push(base + (value * scale + peak - 1) / peak)
     }
     for r in 0..b.h {

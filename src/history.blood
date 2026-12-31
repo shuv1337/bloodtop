@@ -1,21 +1,29 @@
 namespace bloodtop
 
+// A Braille column consumes two samples. Keep enough measured history for
+// wide terminals and resizing (1024 columns), not just an 80-column pane.
+priv const HISTORY_CAPACITY: u64 = 2048
+
 priv struct History {
     priv values: Vec<u64> = []
     priv next: u64 = 0
 }
 
 priv fn record(mut h: History, value: u64) {
-    if h.values.len() < 160 { h.values.push(value) }
+    if h.values.len() < HISTORY_CAPACITY { h.values.push(value) }
     else { h.values[h.next] = value }
-    h.next = (h.next + 1) % 160
+    h.next = (h.next + 1) % HISTORY_CAPACITY
+}
+
+priv fn history_start(h: History, count: u64) -> u64 {
+    (h.next + HISTORY_CAPACITY - count) % HISTORY_CAPACITY
 }
 
 priv fn graph(h: History, width: u64, style: u64, minimum: u64) -> str {
     let count = std.num.min(width, h.values.len())
-    let start = h.next + 160 - count
+    let start = history_start(h, count)
     let peak = std.num.max(1, minimum)
-    for i in 0..count { peak = std.num.max(peak, h.values[(start + i) % 160]) }
+    for i in 0..count { peak = std.num.max(peak, h.values[(start + i) % HISTORY_CAPACITY]) }
     let out = std.text.repeat(" ", width - count)
     let levels: Vec<str> = match style {
         1 => [" ", "⣀", "⣤", "⣶", "⣿"],
@@ -23,7 +31,7 @@ priv fn graph(h: History, width: u64, style: u64, minimum: u64) -> str {
         _ => [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"],
     }
     for i in 0..count {
-        let v = h.values[(start + i) % 160]
+        let v = h.values[(start + i) % HISTORY_CAPACITY]
         let level = if v == 0 { 0 } else { 1 + v * (levels.len() - 1) / peak }
         out.push(levels[std.num.min(level, levels.len() - 1)])
     }
@@ -32,9 +40,32 @@ priv fn graph(h: History, width: u64, style: u64, minimum: u64) -> str {
 
 test "history wraps and scales the visible window" {
     let h = History {}
-    for _ in 0..160 { record(mut h, 100) }
+    for _ in 0..HISTORY_CAPACITY { record(mut h, 100) }
     record(mut h, 0)
     record(mut h, 1)
     assert graph(h, 2, 2, 0) == " #"
     assert graph(h, 2, 2, 100) == " ."
+}
+
+test "wide history preserves recent chronological samples across wrap and resize" {
+    let h = History {}
+    for i in 0..HISTORY_CAPACITY+33 { record(mut h, i) }
+    assert h.values.len() == HISTORY_CAPACITY
+    let start = history_start(h, HISTORY_CAPACITY)
+    assert h.values[start] == 33
+    assert h.values[(start+HISTORY_CAPACITY-1)%HISTORY_CAPACITY] == HISTORY_CAPACITY+32
+    let recent = history_start(h, 320)
+    assert h.values[recent] == HISTORY_CAPACITY+33-320
+    assert h.values[(history_start(h, 1))] == HISTORY_CAPACITY+32
+}
+
+test "single-line graphs fill wider windows with real samples only" {
+    let h = History {}
+    for _ in 0..340 { record(mut h, 100) }
+    assert graph(h, 320, 2, 100) == std.text.repeat("#", 320)
+    let early = History {}
+    record(mut early, 100)
+    let expected = std.text.repeat(" ", 319)
+    expected.push("#")
+    assert graph(early, 320, 2, 100) == expected
 }

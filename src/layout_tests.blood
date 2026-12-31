@@ -94,3 +94,24 @@ test "switching GPU panel selects its own typed metrics and unified resident plo
     assert next.contains("Apple AGX") && next.contains("Unified resident") && next.contains("G 2/2")
     assert !next.contains("Fixture discrete") && !next.contains("VRAM")
 }
+
+test "wide CPU GPU and VRAM charts fill all columns without fabricating samples" {
+    let h = History {}
+    for _ in 0..640 { record(mut h, 100) }
+    let b = Box { x: 1, y: 1, w: 320, h: 1 }
+    for key in ["cpu","gpu","used"] {
+        let out = ""
+        chart(mut out, b, h, palette(3), 100, 0, key)
+        assert out.ends_with(std.text.repeat("⣿", 320))
+        out.clear()
+        chart(mut out, b, h, palette(3), 100, 1, key)
+        assert out.ends_with(std.text.repeat("█", 320))
+    }
+    let early = History {}
+    record(mut early, 100)
+    let out = ""
+    chart(mut out, b, early, palette(3), 100, 0, "cpu")
+    let expected = std.text.repeat("⠀", 319)
+    expected.push("⢸")
+    assert out.ends_with(expected)
+}
