@@ -8,7 +8,7 @@ test "split layout stays within the terminal at both width limits" {
         let text = provide { std.sys.SystemFs } { frame(mut v, dash, now, 88, 25, true) }
         assert text.contains("CPU") && text.contains("PROC") && text.contains("worker")
         assert v.task_right <= 88 && v.first_row + v.page < 25
-        assert text.contains("48;2;18;9;12;")
+        assert text.contains("48;2;12;14;20;")
     }
 }
 
@@ -67,4 +67,12 @@ test "rich GPU panel keeps full model name, gauges and history in a shorter CPU 
     assert text.contains("8.0G/16.0G") && text.contains("VRAM")
     assert text.contains("Tccd1 65C") && text.contains("Program")
     assert v.first_row > 18 && v.task_right <= 120
+}
+
+test "graphite meters use spaced supported glyphs instead of solid blocks" {
+    let out = ""
+    bar(mut out, 1, 1, 10, 40, palette(0), "cpu")
+    assert out.contains("▌") && out.ends_with("······")
+    assert !out.contains("█") && !out.contains("░")
+    assert theme_name(0) == "Graphite" && theme_name(8) == "Crimson"
 }

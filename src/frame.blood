@@ -13,8 +13,14 @@ priv struct Dashboard {
     priv system: History = History {}
     priv cpu: History = History {}
     priv mem: History = History {}
+    priv mem_available: History = History {}
+    priv mem_cached: History = History {}
+    priv mem_free: History = History {}
+    priv mem_swap: History = History {}
+    priv mem_buffers: History = History {}
     priv net: History = History {}
     priv disk: History = History {}
+    priv disk_tracks: Vec<DiskTrack> = []
     priv gpu: History = History {}
     priv gpu_vram: History = History {}
     priv gpu_mem: History = History {}
@@ -65,9 +71,18 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
         record(mut dash.user, percent(delta(now.user, prev.user), ticks))
         record(mut dash.system, percent(delta(now.system, prev.system), ticks))
         record(mut dash.mem, mem)
+        record(mut dash.mem_available, percent(now.available, now.total))
+        record(mut dash.mem_cached, percent(now.cached, now.total))
+        record(mut dash.mem_free, percent(now.free, now.total))
+        record(mut dash.mem_swap, percent(delta(now.swap, now.swap_free), now.swap))
+        record(mut dash.mem_buffers, percent(now.buffers, now.total))
         record(mut dash.net, rx)
         record(mut dash.upload, tx)
         record(mut dash.disk, read + written)
+        if visible(v.cfg, 4) {
+            let mounts = disk_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "", now.disk_ids)
+            update_disk_tracks(mut dash.disk_tracks, mounts, prev, now)
+        }
     }
     let split = split_layout(v, width, height)
     let span = std.num.min(80, delta(width, 52))

@@ -18,7 +18,7 @@ priv fn cpu_decimal(p: Process) -> str {
 priv fn process_spark(p: Process, width: u64, ascii: bool) -> str {
     let count = std.num.min(width, p.spark_count)
     let out = std.text.repeat(" ", width - count)
-    let levels: Vec<str> = if ascii { [" ", ".", ".", "-", "-", "=", "=", "#", "#"] } else { [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] }
+    let levels: Vec<str> = if ascii { [" ", ".", ".", "-", "-", "=", "=", "#", "#"] } else { [" ", "⡀", "⣀", "⣄", "⣤", "⣦", "⣶", "⣷", "⣿"] }
     for i in 0..count {
         let level = (p.spark >> ((count - 1 - i) * 4)) & 15
         out.push(levels[std.num.min(8u64, level)])

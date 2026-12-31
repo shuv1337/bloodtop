@@ -69,6 +69,6 @@ test "process sparkline and decimal columns fit small terminal cell widths" {
     let lines = process_lines(mut loads, ps, 52, 8, 0, 2, false, false, "", false)
     assert lines[0].contains("Program")
     for row in lines { assert cell_count(row) <= 52 }
-    assert process_spark(ps.rows[0], 5, false) == "▁▂▃▄█"
+    assert process_spark(ps.rows[0], 5, false) == "⡀⣀⣄⣤⣿"
     assert cpu_decimal(ps.rows[0]) == "15.2"
 }

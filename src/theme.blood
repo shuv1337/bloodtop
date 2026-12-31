@@ -43,6 +43,33 @@ priv fn colors(t: Theme) -> Palette {
 
 priv fn blood_palette() -> Palette {
     let p = colors(Theme {
+        bg: "12;14;20", border: "95;112;140", title: "224;229;238", text: "206;215;228",
+        graph: "112;171;218", muted: "112;126;149", selection: "46;61;82",
+        highlight: "246;250;255",
+    })
+    p.meter = "\x1b[38;2;65;77;96m"
+    p.borders.insert("mem", "\x1b[38;2;86;161;152m")
+    p.borders.insert("disk", "\x1b[38;2;116;145;126m")
+    p.borders.insert("net", "\x1b[38;2;175;128;187m")
+    p.borders.insert("gpu", "\x1b[38;2;122;151;199m")
+    p.borders.insert("proc", "\x1b[38;2;126;142;167m")
+    p.ramps.insert("cpu", Gradient { start: [115, 162, 212], middle: .Some([146, 195, 235]), end: [253, 197, 111] })
+    p.ramps.insert("user", Gradient { start: [83, 132, 184], end: [160, 209, 248] })
+    p.ramps.insert("system", Gradient { start: [165, 86, 114], end: [255, 139, 157] })
+    p.ramps.insert("used", Gradient { start: [148, 92, 109], end: [249, 151, 151] })
+    p.ramps.insert("available", Gradient { start: [57, 117, 118], end: [118, 221, 204] })
+    p.ramps.insert("free", Gradient { start: [55, 119, 104], end: [127, 211, 155] })
+    p.ramps.insert("cached", Gradient { start: [118, 106, 165], end: [199, 174, 244] })
+    p.ramps.insert("download", Gradient { start: [63, 123, 149], end: [111, 213, 233] })
+    p.ramps.insert("upload", Gradient { start: [161, 93, 128], end: [245, 158, 191] })
+    p.ramps.insert("process", Gradient { start: [122, 155, 189], end: [251, 168, 139] })
+    p.ramps.insert("temp", Gradient { start: [135, 196, 158], end: [251, 151, 112] })
+    p.ramps.insert("gpu", Gradient { start: [91, 132, 186], end: [163, 209, 248] })
+    p
+}
+
+priv fn crimson_palette() -> Palette {
+    let p = colors(Theme {
         bg: "18;9;12", border: "219;42;65", title: "255;112;120", text: "255;237;232",
         graph: "255;64;92", muted: "203;148;162", selection: "147;10;38",
     })
@@ -68,7 +95,7 @@ priv fn blood_palette() -> Palette {
 priv fn theme_name(id: u64) -> str {
     match id {
         1 => "Amber", 2 => "Ocean", 3 => "TTY", 4 => "Orchid",
-        5 => "Forest", 6 => "Glacier", 7 => "Eclipse", _ => "Blood",
+        5 => "Forest", 6 => "Glacier", 7 => "Eclipse", 8 => "Crimson", _ => "Graphite",
     }
 }
 
@@ -102,6 +129,7 @@ priv fn palette(theme: u64) -> Palette {
             bg: "24;18;27", border: "227;91;93", title: "255;210;111", text: "255;241;224",
             graph: "255;109;143", muted: "213;166;159", selection: "151;60;66",
         }),
+        8 => crimson_palette(),
         _ => blood_palette(),
     }
 }

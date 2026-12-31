@@ -62,7 +62,7 @@ test "left column telemetry stays concise and uses actual units" {
 }
 
 priv fn disk_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, dense: bool) {
-    outline(mut out, b, p, " 4 DISK (*source) ", "mem")
+    outline(mut out, b, p, " 4 DISK (*src =shared) ", "disk")
     let y = b.y + 1
     let limit = b.y + b.h - 1
     let width = b.w - 4
@@ -76,10 +76,27 @@ priv fn disk_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, 
         let line = disk_compact(raw, width)
         if dense {
             let split = line.find(" R") ?? line.find(" shared") ?? line.find(" I/O") ?? line.len()
-            put(mut out, b.x + 2, y, p.title, fit(line[0..split], width))
+            let fields = raw.split("  ")
+            let path = fields[0]
+            let base = line[0..split]
+            put(mut out, b.x + 2, y, p.title, fit(if line.contains(" shared") { "$base =" } else { base.clone() }, width))
             y += 1
-            if split < line.len() && y < limit {
-                put(mut out, b.x + 2, y, p.text, fit(line[split..].trim(), width))
+            let track = for j in 0..dash.disk_tracks.len() { if dash.disk_tracks[j].path == path { break j } } else { dash.disk_tracks.len() }
+            if track < dash.disk_tracks.len() {
+                let t = dash.disk_tracks[track]
+                if y < limit {
+                    let left = fit("R${short_kib(t.rx)}/s${if t.source_only { "*" } else { "" }}", 9)
+                    put(mut out, b.x + 2, y, p.text, left)
+                    if width > 10 { chart(mut out, Box { x: b.x + 11, y, w: width - 9, h: 1 }, t.received, p, 1, style, "available") }
+                    y += 1
+                }
+                if y < limit {
+                    put(mut out, b.x + 2, y, p.text, fit("W${short_kib(t.tx)}/s", 9))
+                    if width > 10 { chart(mut out, Box { x: b.x + 11, y, w: width - 9, h: 1 }, t.sent, p, 1, style, "used") }
+                    y += 1
+                }
+            } else if split < line.len() && y < limit && !line.contains(" shared") {
+                put(mut out, b.x + 2, y, p.muted, fit(line[split..].trim(), width))
                 y += 1
             }
         } else {
@@ -87,7 +104,7 @@ priv fn disk_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, 
             y += 1
         }
     }
-    if y < limit {
+    if !dense && y < limit {
         chart(mut out, Box { x: b.x + 2, y, w: width, h: limit - y }, dash.disk, p, 1, style, "used")
     }
 }

@@ -35,7 +35,7 @@ priv fn outline(mut out: str, b: Box, p: Palette, name: str, panel: str) {
     let border = p.border.clone()
     if p.borders.lookup(panel) is .Some(code) { border.push(code) }
     let label = fit(name, b.w - 6)
-    let rule = std.text.repeat("─", b.w - label.len() - 6)
+    let rule = std.text.repeat("─", b.w - cell_count(label) - 6)
     put(mut out, b.x, b.y, border, "╭─┤${p.title}$label${border}├$rule─╮")
     let fill = std.text.repeat(" ", b.w - 2)
     for i in 1..b.h - 1 { put(mut out, b.x, b.y + i, border, "│$fill│") }
@@ -43,16 +43,16 @@ priv fn outline(mut out: str, b: Box, p: Palette, name: str, panel: str) {
 }
 
 priv fn bar(mut out: str, x: u64, y: u64, width: u64, value: u64, p: Palette, key: str) {
-    let used = (value * width + 50) / 100
+    let used = (std.num.min(value, 100) * width + 50) / 100
     let g = ramp(p, key)
     put(mut out, x, y, p.graph, "")
     for i in 0..used {
         if !p.ramps.is_empty() { tint(mut out, g, (i + 1) * 100 / width) }
-        out.push("█")
+        out.push("▌")
     }
     out.push(p.muted)
     out.push(p.meter)
-    out.push(std.text.repeat("░", width - used))
+    out.push(std.text.repeat("·", width - used))
 }
 
 priv fn dots(left: u64, right: u64, down: bool) -> std.text.Char {
@@ -102,7 +102,7 @@ priv fn chart(mut out: str, b: Box, h: History, p: Palette, minimum: u64, style:
 priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
     let state = if v.paused { "paused" } else { "${v.cfg.interval} ms" }
     outline(mut out, b, p, " 1 CPU | ${dash.cpu_name} | $state ", "cpu")
-    let side = std.num.min(55, b.w / 2)
+    let side = std.num.min(62, b.w / 2)
     let x = b.x + b.w - side
     let w = b.w - side - 4
     let busy = dash.load
@@ -110,16 +110,19 @@ priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
     bar(mut out, x + 5, b.y + 1, side - 13, busy, p, "cpu")
     put(mut out, x + side - 6, b.y + 1, p.text, "$busy%")
     let max_rows = if dash.cpu_sensors.is_empty() { b.h - 3 } else { b.h - 4 }
-    let cols = std.num.min(std.num.max(1, side / 12), std.num.max(1, dash.cores.len()))
+    let cols = std.num.min(std.num.max(1, side / 13), std.num.max(1, dash.cores.len()))
     let rows = std.num.min(max_rows, (dash.cores.len() + cols - 1) / cols)
     let step = (side - 1) / cols
     for i in 0..std.num.min(dash.cores.len(), rows * cols) {
         let y = b.y + 2 + i % rows
         let left = x + (i / rows) * step
         let c = dash.cores[i]
-        put(mut out, left, y, p.muted, "C$i")
-        bar(mut out, left + 4, y, step - 10, c, p, "cpu")
-        put(mut out, left + step - 5, y, p.text, "$c%")
+        let field = ""
+        field.push_pad_end("C$i", 4, std.text.Char(' '))
+        field.push_u64_pad_start(c, 3, std.text.Char(' '))
+        field.push("% ")
+        put(mut out, left, y, p.text, field)
+        if step >= 12 { bar(mut out, left + 9, y, step - 10, c, p, "cpu") }
     }
     if !dash.cpu_sensors.is_empty() {
         put(mut out, x, b.y + b.h - 2, p.muted, fit(dash.cpu_sensors, side - 2))
@@ -127,20 +130,10 @@ priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
     let focused = v.core % (dash.cores.len() + 1) != 0 && dash.panels[0].len() > 2
     if focused { put(mut out, b.x + 2, b.y + 1, p.title, fit(dash.panels[0][2].trim(), w)) }
     let depth = b.h - 4
-    let upper = (depth + 1) / 2
-    let peak: u64 = 25
-    for value in dash.user.values { peak = std.num.max(peak, value) }
-    for value in dash.system.values { peak = std.num.max(peak, value) }
     if !focused {
-        put(mut out, b.x + 2, b.y + 1, p.graph, "")
-        if !p.ramps.is_empty() { tint(mut out, ramp(p, "user"), 0) }
-        out.push("USER ↑   ")
-        if !p.ramps.is_empty() { tint(mut out, ramp(p, "system"), 0) }
-        out.push("SYSTEM ↓")
-        put(mut out, b.x + w - 7, b.y + 1, p.muted, "max $peak%")
+        put(mut out, b.x + 2, b.y + 1, p.muted, "CPU HISTORY · 100%")
     }
-    chart(mut out, Box { x: b.x + 2, y: b.y + 2, w, h: upper }, dash.user, p, peak, v.cfg.graph, "user")
-    chart(mut out, Box { x: b.x + 2, y: b.y + 2 + upper, w, h: depth - upper }, dash.system, p, peak, v.cfg.graph, "system")
+    chart(mut out, Box { x: b.x + 2, y: b.y + 2, w, h: depth }, dash.cpu, p, 100, v.cfg.graph, "cpu")
     if dash.panels[0].len() > 1 {
         let label = fit(dash.panels[0][1].trim(), w)
         let split = label.find(" MHz  ") ?? label.len()
@@ -158,20 +151,20 @@ priv fn mem_box(mut out: str, b: Box, now: Sample, dash: Dashboard, p: Palette, 
     let values: Vec<u64> = [delta(now.total, now.available), now.available, now.cached, now.free, delta(now.swap, now.swap_free), now.buffers]
     let keys = ["used", "available", "cached", "free", "used", "cached"]
     let names: Vec<str> = ["Used", "Avail", "Cache", "Free", "Swap", "Buffer"]
-    if b.w < 28 {
-        let count = std.num.min(values.len(), (b.h - 2) / 2)
+    if b.w < 32 {
+        let count = if b.h >= 19 { std.num.min(6, (b.h - 2) / 3) } else { std.num.min(6, (b.h - 2) / 2) }
+        let block = (b.h - 2) / std.num.max(1, count)
         for i in 0..count {
-            let y = b.y + 1 + i * 2
+            let y = b.y + 1 + i * block
             let total = if i == 4 { now.swap } else { now.total }
             let share = percent(values[i], total)
-            let amount = values[i] / 1024
-            let value = if amount >= 1024 { "${amount / 1024}.${amount % 1024 * 10 / 1024}G" } else { "${amount}M" }
-            put(mut out, b.x + 2, y, p.text, fit("${names[i]} $value $share%", b.w - 4))
-            bar(mut out, b.x + 2, y + 1, b.w - 4, share, p, keys[i])
-        }
-        let remaining = b.h - 2 - count * 2
-        if remaining > 0 {
-            chart(mut out, Box { x: b.x + 2, y: b.y + 1 + count * 2, w: b.w - 4, h: remaining }, dash.mem, p, 100, style, "used")
+            let value = volume_mib(values[i] / 1024)
+            put(mut out, b.x + 2, y, p.title, fit("${names[i]} $value", b.w - 4))
+            put(mut out, b.x + 2, y + 1, p.muted, "$share%")
+            let hist = match i { 0 => dash.mem, 1 => dash.mem_available, 2 => dash.mem_cached, 3 => dash.mem_free, 4 => dash.mem_swap, _ => dash.mem_buffers }
+            if block > 2 {
+                chart(mut out, Box { x: b.x + 7, y: y + 1, w: b.w - 9, h: block - 1 }, hist, p, 100, style, keys[i])
+            } else { bar(mut out, b.x + 7, y + 1, b.w - 9, share, p, keys[i]) }
         }
         return
     }
@@ -206,11 +199,18 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
         let line = lines[i]
         let color = if i == 0 { p.title } else if line.starts_with(">") { p.selected } else { p.text }
         put(mut out, b.x + 2, b.y + i + 1, color, "")
-        if i > 0 && i <= loads.len() && !line.starts_with(">") && loads[i - 1] > 0 && !p.ramps.is_empty() {
+        if i > 0 && i <= loads.len() && !line.starts_with(">") && !p.ramps.is_empty() && b.w >= 52 && !v.cfg.tree && v.cfg.sort < 7 && !v.detail {
+            let split = delta(cell_count(line), 13)
+            let head = fit_cells(line, split)
+            out.push(head)
             tint(mut out, ramp(p, "process"), loads[i - 1])
-        }
-        out.push(line)
+            out.push(line[head.len()..])
+        } else { out.push(line) }
         if line.starts_with(">") { out.push(std.text.repeat(" ", delta(b.w - 4, cell_count(line)))) }
+    }
+    if count > 0 {
+        let pos = "${v.selected + 1}/$count"
+        put(mut out, b.x + b.w - pos.len() - 2, b.y + b.h - 1, p.muted, pos)
     }
 }
 
@@ -346,7 +346,7 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     let half = (net - 2 - detail) / 2
     for i in 0..2 {
         let pos = baseline + i * half
-        let label = if i == 0 { "Down  ${dash.rx} KiB/s" } else { "Up    ${dash.tx} KiB/s" }
+        let label = if i == 0 { "↓ ${short_kib(dash.rx)}/s" } else { "↑ ${short_kib(dash.tx)}/s" }
         put(mut out, x + side - 20, pos, p.title, fit(label, 19))
         let area = Box { x: x + 2, y: pos, w: side - 24, h: if i == 0 { half } else { net - 2 - detail - half } }
         if i == 0 { chart(mut out, area, dash.net, p, 1, v.cfg.graph, "download") }
@@ -354,7 +354,7 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     }
     let footer = fit(prompt(v), width)
     put(mut out, 1, height, p.title, footer)
-    out.push(std.text.repeat(" ", width - footer.len()))
+    out.push(std.text.repeat(" ", width - cell_count(footer)))
     out.push("\x1b[0m")
     out
 }

@@ -1,0 +1,52 @@
+namespace bloodtop
+
+priv struct DiskTrack {
+    priv id: str
+    priv path: str
+    priv received: History = History {}
+    priv sent: History = History {}
+    priv rx: u64 = 0
+    priv tx: u64 = 0
+    priv source_only: bool = false
+}
+
+// Keep one history per observed block source, not per alias/subvolume.
+// Never fabricate aggregate subvolume I/O, or attach a prior device's history.
+priv fn update_disk_tracks(mut tracks: Vec<DiskTrack>, mounts: Vec<DiskMount>, prev: Sample, now: Sample) {
+    let elapsed = delta(now.time, prev.time)
+    let active = Set.new<str>()
+    for mount in mounts {
+        if mount.id.is_empty() || !active.insert(mount.id.clone()) { continue }
+        let .Some(t) = now.disk_by_id.lookup(mount.id) else { continue }
+        let .Some(last) = prev.disk_by_id.lookup(mount.id) else { continue }
+        let at = for i in 0..tracks.len() { if tracks[i].id == mount.id { break i } } else { tracks.len() }
+        if at == tracks.len() { tracks.push(DiskTrack { id: mount.id.clone(), path: mount.path.clone() }) }
+        tracks[at].path = mount.path.clone()
+        tracks[at].source_only = mount.source_only
+        tracks[at].rx = rate(t.received, last.received, elapsed)
+        tracks[at].tx = rate(t.sent, last.sent, elapsed)
+        record(mut tracks[at].received, tracks[at].rx)
+        record(mut tracks[at].sent, tracks[at].tx)
+    }
+    let at = tracks.len()
+    while at > 0 {
+        at -= 1
+        if !active.contains(tracks[at].id) || !now.disk_by_id.contains(tracks[at].id) {
+            let _ = (try tracks.swap_remove(at)).ok()
+        }
+    }
+}
+
+test "disk histories retain source identity and discard vanished devices" {
+    let tracks: Vec<DiskTrack> = []
+    let before = Sample { time: 1 }
+    let now = Sample { time: 1000000001 }
+    before.disk_by_id.insert("253:0", Traffic { received: 1024, sent: 0 })
+    now.disk_by_id.insert("253:0", Traffic { received: 2048, sent: 4096 })
+    let mounts: Vec<DiskMount> = [DiskMount { path: "/", id: "253:0", source_only: true }, DiskMount { path: "/home", id: "253:0", source_only: true }]
+    update_disk_tracks(mut tracks, mounts, before, now)
+    assert tracks.len() == 1 && tracks[0].path == "/" && tracks[0].source_only
+    assert tracks[0].received.values[0] == 1 && tracks[0].sent.values[0] == 4
+    update_disk_tracks(mut tracks, [], before, now)
+    assert tracks.is_empty()
+}
