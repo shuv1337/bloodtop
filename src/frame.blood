@@ -174,6 +174,7 @@ priv fn menu(cfg: Settings) -> Vec<str> {
         " PROCESSES",
         " Up/Down or k/j   PgUp/PgDn   Home/End   Enter details",
         " Left/Right sort   i storage I/O sort   r reverse   t tree   b fold   / filter",
+        " Folded rows [sum:n] add CPU/RSS; actions target the parent only.",
         " T term   K kill   S stop   C continue   x signal   N nice",
         " 7/8/9 restore preset    &/*/( save preset",
         " Esc back / clear filter    ? close menu    q quit",
@@ -208,6 +209,8 @@ priv fn frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64
 
 priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u64, live: bool, colors: Palette) -> str {
     v.task_right = 0
+    v.displayed = 0
+    v.header = ""
     if live && split_layout(v, width, height) {
         let out = wide_frame(mut v, dash, now, width, height, colors)
         if is_overlay(v.mode) { paint_overlay(mut out, mut v, width, height, colors) }
@@ -255,6 +258,11 @@ priv fn render(mut v: View, dash: Dashboard, now: Sample, width: u64, height: u6
             v.page = height - row - 1
             let loads: Vec<u64> = []
             let lines = process_lines(mut loads, dash.ps, width, height - row, v.selected, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter, v.detail, v.cfg.graph == 2)
+            v.task_left = 1
+            v.task_right = width
+            v.header_x = 1
+            v.header = if lines.is_empty() || v.detail { "" } else { lines[0].clone() }
+            v.displayed = if v.detail { 0 } else { delta(lines.len(), 1) }
             for line in lines {
                 if row >= height { break }
                 let color = if row == v.first_row { accent } else if line.starts_with(">") { colors.selected } else { colors.text }

@@ -72,3 +72,24 @@ test "process sparkline and decimal columns fit small terminal cell widths" {
     assert process_spark(ps.rows[0], 5, false) == "⡀⣀⣄⣤⣿"
     assert cpu_decimal(ps.rows[0]) == "15.2"
 }
+
+test "folded process rollups sum descendant activity while actions retain parent identity" {
+    let ps = process_fixture()
+    ps.folded.insert(2, 10)
+    let totals = tree_rollups(ps)
+    let .Some(sum) = totals.lookup(2) else { assert false; return }
+    assert sum.count == 3 && sum.cpu == 1120 && sum.rss == 1500
+    let rows = process_rows(ps, 0, false, true, "")
+    assert rows.len() == 1 && ps.rows[rows[0].index].pid == 2
+    let .Some(t) = process_target(ps, 0, 0, false, true, "") else { assert false; return }
+    assert t.pid == 2 && t.started == 10
+    let loads: Vec<u64> = []
+    let lines = process_lines(mut loads, ps, 100, 10, 0, 0, false, true, "", false)
+    assert lines[1].contains("[sum:3]") && lines[1].contains("112.0")
+    // Re-used parent PID must not adopt earlier descendants.
+    ps.rows[2].started = 100
+    ps.folded.insert(2, 100)
+    let .Some(own) = tree_rollups(ps).lookup(2) else { assert false; return }
+    assert own.count == 1
+    assert process_rows(ps, 0, false, true, "").len() == 3
+}

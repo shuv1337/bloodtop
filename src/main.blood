@@ -67,7 +67,7 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
                 let detail_before = v.detail
                 if handle(mut v, mut dash.ps, key, dir) { return 0 }
                 if v.detail && (!detail_before || key == "j" || key == "k" || key == "\x1b[A" || key == "\x1b[B") {
-                    if target_at(v, dash.ps) is .Some(p) { sample_process_io(mut dash.ps, p) }
+                    if target_at(v, dash.ps) is .Some(p) { sample_process_io(mut dash.ps, p); sample_process_memory(mut dash.ps, p) }
                 }
                 if !visible(v.cfg, 5) { close_stats(mut dash.ps) }
                 if "0123456789!@#engad".contains(key) || key.starts_with("__preset_") { redraw = true }
@@ -81,7 +81,10 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
                 refresh(mut dash.ps)
                 if v.cfg.sort >= 7 { sample_all_process_io(mut dash.ps) }
                 if focus is .Some(p) {
-                    if restore_target(mut v, dash.ps, p) && v.detail && v.cfg.sort < 7 { sample_process_io(mut dash.ps, p) }
+                    if restore_target(mut v, dash.ps, p) && v.detail {
+                        if v.cfg.sort < 7 { sample_process_io(mut dash.ps, p) }
+                        sample_process_memory(mut dash.ps, p)
+                    }
                 }
             }
             tick = true
@@ -123,7 +126,7 @@ pub fn main() -> u8 needs {
                 i += 1
             },
             "-h" | "--help" => { std.sys.Stdio.write_out(usage())?; return 0 },
-            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1-shuv.preview3\n")?; return 0 },
+            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1-shuv.preview4\n")?; return 0 },
             "--btop-keys" => v.btop_keys = true,
             "--no-mouse" => v.cfg.mouse = false,
             "-t" | "--tty_on" => { v.custom = .None; v.cfg.graph = 2; v.cfg.theme = 3 },

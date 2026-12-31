@@ -1,0 +1,50 @@
+namespace bloodtop
+
+@derive(Copy)
+priv struct ProcessMemory {
+    priv pss: u64
+    priv private_kib: u64
+    priv swap: u64
+}
+
+priv fn parse_process_memory(text: str) -> Option<ProcessMemory> {
+    let pss: Option<u64> = .None
+    let clean: Option<u64> = .None
+    let dirty: Option<u64> = .None
+    let swap: Option<u64> = .None
+    for line in text.lines_views() {
+        let f = line.split_whitespace()
+        if f.len() != 3 || f[2] != "kB" { continue }
+        let n = (try std.num.parse_u64(f[1])).ok()
+        match f[0] {
+            "Pss:" => pss = n,
+            "Private_Clean:" => clean = n,
+            "Private_Dirty:" => dirty = n,
+            "Swap:" => swap = n,
+            _ => (),
+        }
+    }
+    let .Some(a) = pss else { return .None }
+    let .Some(b) = clean else { return .None }
+    let .Some(c) = dirty else { return .None }
+    let .Some(d) = swap else { return .None }
+    .Some(ProcessMemory { pss: a, private_kib: b + c, swap: d })
+}
+
+// smaps is intentionally only read for the inspected PID, never the full table.
+priv fn sample_process_memory(mut ps: Processes, target: Target) needs { std.sys.Fs } {
+    let .Some(index) = ps.index.lookup(target.pid) else { return }
+    if ps.rows[index].started != target.started { return }
+    ps.rows[index].mem_detail = .None
+    if !verify_process_identity(target, ps.page_kib) { return }
+    let raw = (try std.sys.Fs.read_regular_bounded("/proc/${target.pid}/smaps_rollup", 65536)).ok()
+    if !verify_process_identity(target, ps.page_kib) { return }
+    if raw is .Some(bytes) { ps.rows[index].mem_detail = parse_process_memory(bytes.to_str() ?? "") }
+}
+
+test "PSS parser uses exact units and does not invent unavailable values" {
+    let sample = "Rss: 5000 kB\nPss: 2000 kB\nPss_Dirty: 900 kB\nPrivate_Clean: 1000 kB\nPrivate_Dirty: 500 kB\nSwap: 30 kB\n"
+    let .Some(m) = parse_process_memory(sample) else { assert false; return }
+    assert m.pss == 2000 && m.private_kib == 1500 && m.swap == 30
+    assert parse_process_memory("Pss: 100 kB\n") is .None
+}

@@ -34,6 +34,8 @@ priv fn overlay_lines(v: View) -> Vec<str> {
             " Enter details | e tree | Space fold tree | i storage I/O",
             " b network interface | u pause | +/- refresh interval",
             " t TERMINATE | k KILL | s signal | n nice",
+            " Folded rows [sum:n] add CPU/RSS; RSS includes shared pages.",
+            " Inspect and process actions target the parent PID only.",
             " Process actions always require review and y confirmation.",
             " While entering a filter or action, keys retain literal meaning.",
             " c/z/% and some per-process btop modes are not yet implemented.",

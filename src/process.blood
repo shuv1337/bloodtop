@@ -19,6 +19,7 @@ priv struct Process {
     priv user: str = ""
     priv command: str = ""
     priv io: Option<ProcessIo> = .None
+    priv mem_detail: Option<ProcessMemory> = .None
 }
 
 priv struct Processes {

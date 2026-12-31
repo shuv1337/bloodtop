@@ -33,6 +33,9 @@ priv struct View {
     priv bottom: u64 = 0
     priv first_row: u64 = 0
     priv page: u64 = 1
+    priv displayed: u64 = 0
+    priv header: str = ""
+    priv header_x: u64 = 0
     priv overlay_x: u64 = 0
     priv overlay_y: u64 = 0
     priv overlay_w: u64 = 0
@@ -79,20 +82,53 @@ priv fn restore_target(mut v: View, ps: Processes, target: Target) -> bool {
     false
 }
 
+priv fn hit_label(text: str, col: u64, x: u64, label: str) -> bool {
+    let .Some(pos) = (try text.find(label)).ok() else { return false }
+    let start = x + cell_count(text[0..pos])
+    col >= start && col < start + cell_count(label)
+}
+
+priv fn footer_action(v: View, col: u64) -> str {
+    if !v.notice.is_empty() { return "" }
+    let text = prompt(v)
+    let labels: Vec<str> = if v.btop_keys { ["m menu", "? help", "o options", "i I/O", "Enter inspect", "q quit"] }
+        else { ["Esc menu", "? help", "o options", "/ filter", "i I/O", "Enter inspect", "q quit"] }
+    for label in labels {
+        if hit_label(text, col, 1, label) {
+            return match label {
+                "m menu" | "Esc menu" => "__menu__", "? help" => "?", "o options" => "o",
+                "/ filter" => "/", "i I/O" => "i", "Enter inspect" => "\r", "q quit" => "q", _ => "",
+            }
+        }
+    }
+    ""
+}
+
+priv fn header_action(v: View, col: u64) -> str {
+    let labels = ["PID", "Program", "Command", "User", "MemB", "CPU%", "RSS MiB", "USER", "PROCESS", "READ KiB/s", "WRITE KiB/s"]
+    let sorts = [2u64, 3, 3, 6, 1, 0, 1, 6, 3, 7, 8]
+    for i in 0..labels.len() {
+        if hit_label(v.header, col, v.header_x, labels[i]) { return "__sort:${sorts[i]}" }
+    }
+    ""
+}
+
 priv fn mouse_key(mut v: View, key: str) -> str {
     if !v.cfg.mouse || !key.ends_with("M") { return "" }
     let fields = key[3..key.len() - 1].clone().split(";")
     if fields.len() != 3 { return "" }
-    let button = number(fields[0])
-    if button == 64 { return "k" }
-    if button == 65 { return "j" }
-    let row = number(fields[2])
-    let col = number(fields[1])
+    let .Some(button) = (try std.num.parse_u64(fields[0])).ok() else { return "" }
+    let .Some(row) = (try std.num.parse_u64(fields[2])).ok() else { return "" }
+    let .Some(col) = (try std.num.parse_u64(fields[1])).ok() else { return "" }
+    if row == 0 || col == 0 { return "" }
     if is_overlay(v.mode) {
         if row <= v.overlay_y || row >= v.overlay_y + v.overlay_h - 1 || col <= v.overlay_x || col >= v.overlay_x + v.overlay_w - 1 { return "" }
+        if button == 64 { return "k" }
+        if button == 65 { return "j" }
+        if button != 0 { return "" }
         let at = row - v.overlay_y - 1 + v.overlay_scroll
         if v.mode is .Menu {
-            return match at { 0 => "h", 1 => "o", 2 => "\x1b", _ => "" }
+            return match at { 0 => "h", 1 => "o", 2 => "\x1b", 4 => "q", _ => "" }
         }
         if v.mode is .Options {
             let keys = ["+", "-", "c", "g", "m", "e", "[", "]", "l", "u", "w"]
@@ -100,19 +136,17 @@ priv fn mouse_key(mut v: View, key: str) -> str {
         }
         return ""
     }
-    if row == 1 { return "?" }
     if !(v.mode is .Browse) { return "" }
-    if row == v.bottom {
-        return if col < 10 { "?" } else if col < 21 { "/" } else if col < 30 { "s" } else if col < 39 { "t" } else if col < 55 { "\r" } else { "q" }
-    }
+    if row == v.bottom && button == 0 { return footer_action(v, col) }
     if v.task_right > 0 && (col < v.task_left || col > v.task_right) { return "" }
-    if v.first_row == 0 { return "" }
-    if row == v.first_row { return "s" }
-    if row > v.first_row && row <= v.first_row + v.page {
-        let index = delta(v.selected + 1, v.page) + row - v.first_row - 1
-        if index == v.selected { return "\r" }
-        v.selected = index
-    }
+    if v.first_row == 0 || row < v.first_row || row > v.first_row + v.displayed { return "" }
+    if button == 64 { return "k" }
+    if button == 65 { return "j" }
+    if button != 0 || v.detail { return "" }
+    if row == v.first_row { return header_action(v, col) }
+    let index = delta(v.selected + 1, v.page) + row - v.first_row - 1
+    if index == v.selected { return "\r" }
+    v.selected = index
     ""
 }
 
@@ -215,6 +249,16 @@ priv fn handle(mut v: View, mut ps: Processes, key: str, dir: str) -> bool needs
         preset(mut v.cfg, v.preset_slot)
         return false
     }
+    if key.starts_with("__sort:") {
+        let target = target_at(v, ps)
+        let sort = std.num.parse_u64(key[7..]) ?? 99
+        if sort <= 8 {
+            if v.cfg.sort == sort { v.cfg.reverse = !v.cfg.reverse }
+            else { v.cfg.sort = sort; v.cfg.reverse = false }
+            if target is .Some(p) { let _ = restore_target(mut v, ps, p) }
+        }
+        return false
+    }
     if key == "i" || key == "s" || key == "\x1b[C" || key == "\x1b[D" || key == "r" || key == "t" {
         let target = target_at(v, ps)
         let _ = configure(mut v, key, dir)
@@ -245,7 +289,7 @@ priv fn handle(mut v: View, mut ps: Processes, key: str, dir: str) -> bool needs
         "\x1b[F" | "\x1b[4~" => v.selected = process_count(ps, v.filter, v.cfg.tree),
         "x" | "K" | "T" | "S" | "C" | "N" | "b" => {
             let .Some(target) = target_at(v, ps) else { return false }
-            if key == "b" { toggle_branch(mut ps, target); return false }
+            if key == "b" { toggle_branch(mut ps, target); let _ = restore_target(mut v, ps, target); return false }
             v.target = .Some(move target)
             v.edit = ""
             v.signal = match key { "K" => 9, "T" => 15, "S" => 19, "C" => 18, _ => 0 }
@@ -277,7 +321,7 @@ priv fn input_keys(data: [u8]) -> Vec<str> {
 test "mouse sequences and pasted filters stay separate" {
     let keys = input_keys(b"\x1b[<0;9;8M\x1b[B/abc\r")
     assert keys.len() == 7 && keys[1] == "\x1b[B"
-    let v = View { cfg: Settings {}, page: 5, first_row: 6 }
+    let v = View { cfg: Settings {}, page: 5, first_row: 6, displayed: 5 }
     let _ = mouse_key(mut v, keys[0])
     assert v.selected == 1
 }
@@ -291,4 +335,15 @@ test "btop keymap is explicit and never remaps modal text" {
     assert btop_key(v, "m") == "__menu__"
     v.mode = .Filter
     assert btop_key(v, "t") == "t" && btop_key(v, "s") == "s"
+}
+
+test "computed footer and process header hitboxes do not target blank space or right-click" {
+    let v = View { cfg: Settings {}, btop_keys: true, bottom: 40, first_row: 20, task_left: 45, task_right: 120, displayed: 2, page: 5, header: " PID Program Command User MemB CPU%", header_x: 47 }
+    assert mouse_key(mut v, "\x1b[<0;14;40M") == "__menu__"
+    assert mouse_key(mut v, "\x1b[<0;119;40M") == ""
+    assert mouse_key(mut v, "\x1b[<0;48;20M") == "__sort:2"
+    assert mouse_key(mut v, "\x1b[<2;48;20M") == ""
+    assert mouse_key(mut v, "\x1b[<64;10;21M") == ""
+    assert mouse_key(mut v, "\x1b[<64;50;21M") == "k"
+    assert mouse_key(mut v, "\x1b[<0;50;29M") == ""
 }

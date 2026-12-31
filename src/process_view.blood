@@ -26,6 +26,63 @@ priv fn process_spark(p: Process, width: u64, ascii: bool) -> str {
     out
 }
 
+@derive(Copy)
+priv struct Rollup {
+    priv count: u64 = 0
+    priv cpu: u64 = 0
+    priv rss: u64 = 0
+    priv threads: u64 = 0
+}
+
+priv fn older_parent(child: Process, parent: Process) -> bool {
+    child.parent == parent.pid && child.pid != parent.pid &&
+        (parent.started < child.started || (parent.started == child.started && parent.pid < child.pid))
+}
+
+priv fn tree_rollups(ps: Processes) -> Map<u64, Rollup> {
+    let totals = Map.new<u64, Rollup>()
+    if ps.folded.is_empty() { return totals }
+    let by_pid = Map.new<u64, u64>()
+    for i in 0..ps.rows.len() { by_pid.insert(ps.rows[i].pid, i) }
+    for i in 0..ps.rows.len() {
+        let proc = ps.rows[i]
+        let index = i
+        // Walk only older parents: re-used PIDs cannot create false ancestry or cycles.
+        loop {
+            let current = ps.rows[index]
+            if ps.folded.lookup(current.pid) is .Some(started) {
+                if started == current.started {
+                    let sum = totals.lookup(current.pid) ?? Rollup {}
+                    sum.count += 1
+                    sum.cpu += process_cpu_tenths(proc)
+                    sum.rss += proc.rss
+                    sum.threads += proc.threads
+                    totals.insert(current.pid, sum)
+                }
+            }
+            let .Some(j) = by_pid.lookup(current.parent) else { break }
+            if !older_parent(current, ps.rows[j]) { break }
+            index = j
+        }
+    }
+    totals
+}
+
+priv fn row_rollup(ps: Processes, totals: Map<u64, Rollup>, i: u64) -> Rollup {
+    let p = ps.rows[i]
+    totals.lookup(p.pid) ?? Rollup { count: 1, cpu: process_cpu_tenths(p), rss: p.rss, threads: p.threads }
+}
+
+priv fn aggregate_order(ps: Processes, totals: Map<u64, Rollup>, a: u64, b: u64, sort: u64) -> Ordering {
+    if sort == 0 || sort == 1 || sort == 4 {
+        let av = row_rollup(ps, totals, a)
+        let bv = row_rollup(ps, totals, b)
+        let order = match sort { 0 => bv.cpu.cmp(av.cpu), 1 => bv.rss.cmp(av.rss), _ => bv.threads.cmp(av.threads) }
+        if !(order is .Equal) { return order }
+    }
+    process_order(ps.rows[a], ps.rows[b], sort)
+}
+
 priv fn process_order(a: Process, b: Process, sort: u64) -> Ordering {
     let order = match sort {
         1 => b.rss.cmp(a.rss),
@@ -51,7 +108,9 @@ priv fn process_rows(ps: Processes, sort: u64, reverse: bool, tree: bool, filter
             rows.push(ProcessRow { index: i })
         }
     }
-    rows.sort_unstable_by { a, b => process_order(ps.rows[a.index], ps.rows[b.index], sort) }
+    let totals = if tree && filter.is_empty() { tree_rollups(ps) } else { Map.new<u64, Rollup>() }
+    if totals.is_empty() { rows.sort_unstable_by { a, b => process_order(ps.rows[a.index], ps.rows[b.index], sort) } }
+    else { rows.sort_unstable_by { a, b => aggregate_order(ps, totals, a.index, b.index, sort) } }
     if reverse { rows.reverse() }
     if sort >= 7 {
         let known: Vec<ProcessRow> = []
@@ -65,15 +124,17 @@ priv fn process_rows(ps: Processes, sort: u64, reverse: bool, tree: bool, filter
     }
     if !tree { return rows }
 
-    let visible = Set.new<u64>()
-    for row in rows { visible.insert(ps.rows[row.index].pid) }
+    let visible = Map.new<u64, u64>()
+    for row in rows { visible.insert(ps.rows[row.index].pid, row.index) }
     let children = Map.new<u64, Vec<ProcessRow>>()
     let stack: Vec<ProcessRow> = []
     rows.reverse()
     for row in rows {
         let parent = ps.rows[row.index].parent
-        if visible.contains(parent) { children.push_entry(parent, row) }
-        else { stack.push(row) }
+        if visible.lookup(parent) is .Some(index) {
+            if older_parent(ps.rows[row.index], ps.rows[index]) { children.push_entry(parent, row) }
+            else { stack.push(row) }
+        } else { stack.push(row) }
     }
     let ordered: Vec<ProcessRow> = []
     while !stack.is_empty() {
@@ -125,6 +186,9 @@ priv fn process_details(p: Process, uptime: u64, width: u64, clock_hz: u64) -> V
         "CPU ${cpu_decimal(p)}%   RSS ${p.rss} KiB   Time ${process_time(p.ticks / clock_hz)}",
         "Runtime ${process_time(elapsed)}",
     ]
+    if p.mem_detail is .Some(mem) {
+        lines.push("PSS ${mem.pss} KiB | private ${mem.private_kib} KiB | swap ${mem.swap} KiB")
+    } else { lines.push("PSS/private/swap: unavailable") }
     if p.io is .Some(io) {
         lines.push("Storage I/O read ${io.read} B | ${io_rate_label(io.read_rate)}")
         lines.push("Storage I/O write ${io.written} B | ${io_rate_label(io.write_rate)}")
@@ -147,6 +211,7 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
         let lines = process_details(ps.rows[rows[active].index], ps.uptime, width, ps.clock_hz)
         return [line[0..std.num.min(width, line.len())].clone() for line in lines[0..std.num.min(height, lines.len())]]
     }
+    let totals = if tree && filter.is_empty() { tree_rollups(ps) } else { Map.new<u64, Rollup>() }
     let wide = width >= 48 && !tree
     let io = sort >= 7
     let prog = if width >= 72 { 13u64 } else { 10u64 }
@@ -173,7 +238,8 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
     for i in start..std.num.min(rows.len(), start + height - 1) {
         let row = rows[i]
         let p = ps.rows[row.index]
-        loads.push(p.cpu)
+        let sum = row_rollup(ps, totals, row.index)
+        loads.push(sum.cpu / 10)
         let line = if i == active { ">" } else { " " }
         line.push_u64_pad_start(p.pid, 7, fill)
         if wide && !io {
@@ -191,12 +257,12 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
             continue
         }
         line.push(" ${p.state}")
-        line.push_pad_start(cpu_decimal(p), 6, fill)
+        line.push_pad_start("${sum.cpu / 10}.${sum.cpu % 10}", 6, fill)
         if io {
             line.push_pad_start(io_column(io_sort_value(p, 7)), 11, fill)
             line.push_pad_start(io_column(io_sort_value(p, 8)), 12, fill)
         } else {
-            line.push_u64_pad_start(p.rss / 1024, 9, fill)
+            line.push_u64_pad_start(sum.rss / 1024, 9, fill)
             line.push(" ")
             line.push_pad_end(p.user[0..std.num.min(p.user.len(), 8)], 8, fill)
 
@@ -205,6 +271,7 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
         if tree {
             line.push(std.text.repeat("  ", std.num.min(row.depth, 10)))
             line.push(if ps.folded.contains(p.pid) { "+ " } else { "- " })
+            if sum.count > 1 { line.push("[sum:${sum.count}] ") }
         }
         line.push(p.name)
         if !p.command.is_empty() && p.command != p.name && line.len() + 3 < width {

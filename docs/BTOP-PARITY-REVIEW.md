@@ -76,3 +76,9 @@ Three alternating 4.5 s sessions with intended GPU/CPU/memory/network/disk/proce
 - Spaced, low-clutter meters; single fixed-scale total-CPU history; compact numerical core rows; colored process activity/CPU columns rather than tinting complete rows, and visible selection position.
 - Per-category memory histories. Source-keyed disk read and write histories are independent; aliases marked `=shared` and source-only accounting marked `*src`. No duplicate or invented per-subvolume throughput. Process sparkline uses discrete braille levels.
 - Native short PTY and synthetic source tests, not a claim of complete btop parity. Still missing deep process aggregation, platform-specific per-core sensors, richer mouse controls, long-running resource qualification, and additional platform parity.
+
+### Preview 4: process inspection and interaction
+
+- Collapsed branches show descendant count and sums of CPU/RSS (RSS may include shared pages); CPU, memory, and thread sorting use those same aggregates. Filtered and I/O-specific views do not imply group I/O coverage. PID/start identity and older-parent validation prevent reused-PID ancestry or implicit group actions. Inspect, nice, and signal still target the exact selected parent PID, not descendants.
+- Inspect only the selected PID's `smaps_rollup` for PSS, private RSS and swap. Confirm identity before/after; unavailable data remains unavailable. No all-process smaps scan.
+- Mouse footer and process column sort hitboxes are computed from rendered labels. Blank-space clicks and non-left clicks cannot accidentally trigger commands; wheel scope is limited to the actual process or overlay panel. No broad click-to-quit regions.

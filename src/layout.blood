@@ -195,6 +195,9 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
     v.page = b.h - 3
     let loads: Vec<u64> = []
     let lines = process_lines(mut loads, dash.ps, b.w - 4, b.h - 2, v.selected, v.cfg.sort, v.cfg.reverse, v.cfg.tree, v.filter, v.detail, v.cfg.graph == 2)
+    v.displayed = if v.detail { 0 } else { delta(lines.len(), 1) }
+    v.header = if lines.is_empty() || v.detail { "" } else { lines[0].clone() }
+    v.header_x = b.x + 2
     for i in 0..lines.len() {
         let line = lines[i]
         let color = if i == 0 { p.title } else if line.starts_with(">") { p.selected } else { p.text }
