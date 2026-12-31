@@ -3,6 +3,7 @@ namespace bloodtop
 priv struct Gpu {
     priv name: str
     priv device: str
+    priv identity: str = ""
     priv frequency: str = ""
     priv temperature: str = ""
     priv power: str = ""
@@ -44,7 +45,15 @@ priv fn discover_gpus() -> Vec<Gpu> needs { std.sys.Fs } {
             "0x10de" => "NVIDIA",
             _ => if agx { "Apple AGX" } else { continue },
         }
-        let gpu = Gpu { name: "GPU$id  $name", device: device.clone(), agx }
+        let key = ""
+        let located=false
+        for line in event.lines_views() {
+            if line.starts_with("PCI_SLOT_NAME=") || line.starts_with("OF_FULLNAME=") { located=true; key.push(line); key.push(":") }
+            if line.starts_with("PCI_ID=") || line.starts_with("OF_COMPATIBLE_0=") { key.push(line); key.push(":") }
+        }
+        // No stable hardware identity => show sensors but do not attach
+        // historical samples to a potentially recycled card index.
+        let gpu = Gpu { name: "GPU$id  $name", device: device.clone(), identity: if !located { "" } else { "drm:$key" }, agx }
         if agx { gpus.push(move gpu); continue }
         gpu.busy = std.sys.Fs.exists("$device/gpu_busy_percent") ?? false
         gpu.memory_busy = std.sys.Fs.exists("$device/mem_busy_percent") ?? false
@@ -72,20 +81,37 @@ priv fn discover_gpus() -> Vec<Gpu> needs { std.sys.Fs } {
     gpus
 }
 
-priv fn gpu_line(mut gpu: Gpu, elapsed: u64) -> str needs { std.sys.Fs } {
+priv fn gpu_line(mut gpu: Gpu, elapsed: u64) -> GpuSample needs { std.sys.Fs } {
     let out = gpu.name.clone()
     let device = gpu.device
+    let sample = GpuSample {key:gpu.identity.clone(),name:gpu.name.clone()}
     if gpu.agx {
-        return agx_line(gpu.name, std.sys.Fs.read_text("$device/agx_stats") ?? "", std.sys.Fs.read_text("$device/gpu_memory") ?? "")
+        let stats=std.sys.Fs.read_text("$device/agx_stats") ?? ""
+        let memory=std.sys.Fs.read_text("$device/gpu_memory") ?? ""
+        let metrics=parse_agx(stats,memory)
+        sample.line=agx_line(gpu.name,stats,memory)
+        sample.load=metrics.load
+        if metrics.resident is .Some(bytes){sample.unified_mib=.Some(bytes/1048576)}
+        return sample
     }
-    if !gpu.busy && !gpu.intel.pci.is_empty() { out.push(intel_load(mut gpu.intel, elapsed)) }
+    if !gpu.busy && !gpu.intel.pci.is_empty() {
+        let info=intel_load(mut gpu.intel,elapsed)
+        out.push(info)
+        let fields=info.trim().split_whitespace()
+        if fields.len()>=2&&fields[0]=="render"&&fields[1].ends_with("%") {
+            sample.load=(try std.num.parse_u64(fields[1][0..fields[1].len()-1])).ok()
+            sample.load_kind="RENDER LOAD"
+        }
+    }
     if (std.sys.Fs.read_text("$device/power/runtime_status") ?? "").trim() == "suspended" {
         out.push("  suspended")
         gpu.previous = .None
-        return out
+        sample.line=out
+        sample.load=.None
+        return sample
     }
     if gpu.busy {
-        if sensor("$device/gpu_busy_percent") is .Some(load) { out.push("  $load%") }
+        if sensor("$device/gpu_busy_percent") is .Some(load) { if load<=100 { out.push("  $load%"); sample.load=.Some(load) } }
     } else if !gpu.rc6.is_empty() {
         let now = sensor(gpu.rc6)
         if now is .Some(idle) && gpu.previous is .Some(before) && idle >= before && elapsed > 0 {
@@ -100,6 +126,7 @@ priv fn gpu_line(mut gpu: Gpu, elapsed: u64) -> str needs { std.sys.Fs } {
     }
     if gpu.vram > 0 && sensor("$device/mem_info_vram_used") is .Some(used) {
         out.push("  VRAM ${used / 1048576}/${gpu.vram / 1048576} MiB")
+        sample.vram=.Some(percent(used,gpu.vram))
     }
     if gpu.memory_busy && sensor("$device/mem_busy_percent") is .Some(load) {
         out.push("  memory $load%")
@@ -111,5 +138,6 @@ priv fn gpu_line(mut gpu: Gpu, elapsed: u64) -> str needs { std.sys.Fs } {
         out.push("  ${power / 1000000}.${power / 100000 % 10} W")
     }
     if out == gpu.name { out.push("  sensors unavailable") }
-    out
+    sample.line=out
+    sample
 }

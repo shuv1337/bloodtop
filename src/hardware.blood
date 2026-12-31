@@ -57,6 +57,8 @@ priv struct Hardware {
     priv nvidia: bool = false
     priv cached_nvidia: Vec<str> = []
     priv nvidia_detail: Vec<GpuMetrics> = []
+    priv samples: Vec<GpuSample> = []
+    priv lines: Vec<str> = []
     priv previous_ms: u64 = 0
     priv until_scan: u64 = 0
 }
@@ -88,7 +90,8 @@ priv fn hardware_lines(mut hw: Hardware) -> Vec<str> needs { std.sys.Fs, std.sys
         }
         hw.until_scan = 60
     }
-    if hw.nvidia && hw.until_scan % 5 == 0 {
+    let fresh_nvidia = hw.nvidia && hw.until_scan % 5 == 0
+    if fresh_nvidia {
         let raw = nvidia_query()
         hw.cached_nvidia = nvidia_rows(raw)
         hw.nvidia_detail = nvidia_metrics(raw)
@@ -99,6 +102,11 @@ priv fn hardware_lines(mut hw: Hardware) -> Vec<str> needs { std.sys.Fs, std.sys
         let line = battery_line(std.sys.Fs.read_text(path) ?? "")
         if !line.is_empty() { lines.push(move line) }
     }
+    hw.samples.clear()
+    for gpu in hw.nvidia_detail {
+        let key=if gpu.uuid.is_empty(){""}else{"nvidia:${gpu.uuid}"}
+        hw.samples.push(GpuSample {key,name:"GPU${gpu.index}  ${gpu.name}",load:gpu.load,vram:gpu_vram_pct(gpu),fresh:fresh_nvidia,nvidia:.Some(gpu.clone())})
+    }
     for line in hw.cached_nvidia { lines.push(line.clone()) }
     if !hw.gpus.is_empty() {
         let uptime = std.sys.Fs.read_text("/proc/uptime") ?? ""
@@ -108,8 +116,12 @@ priv fn hardware_lines(mut hw: Hardware) -> Vec<str> needs { std.sys.Fs, std.sys
         hw.previous_ms = now
         for gpu in mut hw.gpus {
             if !hw.cached_nvidia.is_empty() && gpu.name.ends_with("NVIDIA") { continue }
-            lines.push(gpu_line(mut gpu, elapsed))
+            let sample=gpu_line(mut gpu, elapsed)
+            lines.push(sample.line.clone())
+            hw.samples.push(move sample)
         }
     }
+    hw.samples.sort_by_key(|s|s.key.clone())
+    hw.lines=lines.clone()
     lines
 }

@@ -21,9 +21,7 @@ priv struct Dashboard {
     priv net: History = History {}
     priv disk: History = History {}
     priv disk_tracks: Vec<DiskTrack> = []
-    priv gpu: History = History {}
-    priv gpu_vram: History = History {}
-    priv gpu_mem: History = History {}
+    priv gpu_tracks: Vec<GpuTrack> = []
     priv panels: Vec<Vec<str>> = []
     priv hardware: Hardware = Hardware {}
     priv ps: Processes = Processes {}
@@ -125,22 +123,9 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
         dash.panels.push(move lines)
     }
     if visible(v.cfg, 6) {
-        let hw = hardware_lines(mut dash.hardware)
+        let hw = if tick || dash.hardware.lines.is_empty() { hardware_lines(mut dash.hardware) } else { dash.hardware.lines.clone() }
+        if tick { update_gpu_tracks(mut dash.gpu_tracks,dash.hardware.samples) }
         if !hw.is_empty() {
-            if tick && !dash.hardware.nvidia_detail.is_empty() {
-                let gpu = dash.hardware.nvidia_detail[0]
-                if gpu_vram_pct(gpu) is .Some(n) { record(mut dash.gpu_vram, n) }
-                if gpu.mem_load is .Some(n) { record(mut dash.gpu_mem, n) }
-            }
-            if tick {
-                for device in hw {
-                    let fields = device.split("  ")
-                    if fields.len() >= 3 && fields[0].starts_with("GPU") && fields[2].ends_with("%") {
-                        let value = (try std.num.parse_u64(fields[2][0..fields[2].len() - 1])).ok()
-                        if value is .Some(n) { record(mut dash.gpu, std.num.min(n, 100)); break }
-                    }
-                }
-            }
             let devices: Vec<str> = []
             for line in hw { devices.push("    $line") }
             dash.panels.push(move devices)

@@ -313,15 +313,29 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     cpu_box(mut out, Box { x: 1, y: cpu_y, w: width, h: top }, dash, v, p)
     if full_hw > 0 {
         let gpu_y = if v.cfg.cpu_bottom { 1 } else { top + 1 }
-        if !dash.hardware.nvidia_detail.is_empty() {
-            rich_gpu_box(mut out, Box { x: 1, y: gpu_y, w: width, h: full_hw }, dash, p, v.cfg.graph, v.gpu)
-        } else if has_gpu {
-            let detail_width = std.num.clamp(width * 2 / 3, 58, width - 20)
-            device_box(mut out, Box { x: 1, y: gpu_y, w: detail_width, h: full_hw }, dash.panels[4], p)
-            let graph_box = Box { x: detail_width + 1, y: gpu_y, w: width - detail_width, h: full_hw }
-            let history_label = if dash.gpu.values.is_empty() { " GPU LOAD HISTORY " } else { " GPU LOAD ${dash.gpu.values[(dash.gpu.next + 159) % 160]}% " }
-            outline(mut out, graph_box, p, history_label, "gpu")
-            chart(mut out, Box { x: graph_box.x + 2, y: graph_box.y + 1, w: graph_box.w - 4, h: graph_box.h - 2 }, dash.gpu, p, 100, v.cfg.graph, "gpu")
+        if !dash.hardware.samples.is_empty() {
+            let count=dash.hardware.samples.len()
+            let index=v.gpu % count
+            let sample=dash.hardware.samples[index]
+            let history=gpu_track(dash.gpu_tracks,sample.key)
+            if sample.nvidia is .Some(gpu){
+                rich_gpu_box(mut out,Box{x:1,y:gpu_y,w:width,h:full_hw},gpu,history,p,v.cfg.graph,index,count)
+            }else{
+                let detail_width=std.num.clamp(width*2/3,58,width-20)
+                let selected_lines:Vec<str>=[sample.line.clone()]
+                for line in dash.panels[4]{if line.trim().starts_with("BAT"){selected_lines.push(line.clone())}}
+                device_box(mut out,Box{x:1,y:gpu_y,w:detail_width,h:full_hw},selected_lines,p)
+                let graph_box=Box{x:detail_width+1,y:gpu_y,w:width-detail_width,h:full_hw}
+                let title=" ${sample.load_kind} | G ${index+1}/$count "
+                outline(mut out,graph_box,p,title,"gpu")
+                if history.load.values.is_empty(){put(mut out,graph_box.x+2,graph_box.y+1,p.muted,"Load unavailable")}
+                else if sample.unified_mib.is_some() && graph_box.h>=7 {
+                    let upper=(graph_box.h-2)/2
+                    chart(mut out,Box{x:graph_box.x+2,y:graph_box.y+1,w:graph_box.w-4,h:upper},history.load,p,100,v.cfg.graph,"gpu")
+                    put(mut out,graph_box.x+2,graph_box.y+1+upper,p.title,"Unified resident")
+                    chart(mut out,Box{x:graph_box.x+2,y:graph_box.y+2+upper,w:graph_box.w-4,h:graph_box.h-upper-3},history.unified_mib,p,1,v.cfg.graph,"used")
+                }else{chart(mut out,Box{x:graph_box.x+2,y:graph_box.y+1,w:graph_box.w-4,h:graph_box.h-2},history.load,p,100,v.cfg.graph,"gpu")}
+            }
         } else {
             device_box(mut out, Box { x: 1, y: gpu_y, w: width, h: full_hw }, dash.panels[4], p)
         }

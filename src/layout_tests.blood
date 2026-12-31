@@ -58,7 +58,8 @@ test "menu help and options are distinct centered overlays" {
 }
 
 test "rich GPU panel keeps full model name, gauges and history in a shorter CPU layout" {
-    let hardware = Hardware { nvidia_detail: nvidia_metrics("0, NVIDIA Test GPU Model, 37, 8192, 16384, 56, 41.50, 3, 2, 1300, 800, P5, 6, 250") }
+    let detail=nvidia_metrics("0, NVIDIA Test GPU Model, 37, 8192, 16384, 56, 41.50, 3, 2, 1300, 800, P5, 6, 250, GPU-fixture-a")
+    let hardware=Hardware{nvidia_detail:detail,samples:[GpuSample{key:"nvidia:GPU-fixture-a",name:"GPU0",load:.Some(37),nvidia:.Some(detail[0].clone())}] }
     let dash = Dashboard { panels: [["CPU"], ["MEM"], ["NET"], ["DISK"], ["GPU0"]], hardware, ps: process_fixture(), cpu_name: "Test CPU", cpu_sensors: "Tctl 70C  Tccd1 65C" }
     let now = Sample { time: 1, total: 1048576, available: 500000 }
     let v = View { cfg: Settings {} }
@@ -75,4 +76,21 @@ test "graphite meters use spaced supported glyphs instead of solid blocks" {
     assert out.contains("▌") && out.ends_with("······")
     assert !out.contains("█") && !out.contains("░")
     assert theme_name(0) == "Graphite" && theme_name(8) == "Crimson"
+}
+
+
+test "switching GPU panel selects its own typed metrics and unified resident plot" {
+    let detail=nvidia_metrics("0, Fixture discrete, 37, 8192, 16384, 56, 41.50, 3, 2, 1300, 800, P5, 6, 250, GPU-fixture-a")
+    let samples:Vec<GpuSample>=[GpuSample{key:"nvidia:GPU-fixture-a",name:"GPU0",load:.Some(37),nvidia:.Some(detail[0].clone())},
+        GpuSample{key:"agx",name:"GPU1 Apple AGX",line:"GPU1  Apple AGX  20%  Unified resident 3.2G",load:.Some(20),unified_mib:.Some(3222)}]
+    let dash=Dashboard{panels:[["CPU"],["MEM"],["NET"],["DISK"],["GPU0","GPU1"]],hardware:Hardware{samples:samples.clone(),nvidia_detail:detail}}
+    update_gpu_tracks(mut dash.gpu_tracks,samples)
+    let now=Sample{time:1,total:1048576,available:500000}
+    let a=View{cfg:Settings{},gpu:0}
+    let first=frame(mut a,dash,now,120,50,true)
+    assert first.contains("Fixture discrete") && first.contains("G 1/2") && first.contains("VRAM")
+    let b=View{cfg:Settings{},gpu:1}
+    let next=frame(mut b,dash,now,120,50,true)
+    assert next.contains("Apple AGX") && next.contains("Unified resident") && next.contains("G 2/2")
+    assert !next.contains("Fixture discrete") && !next.contains("VRAM")
 }

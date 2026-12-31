@@ -1,0 +1,61 @@
+namespace bloodtop
+
+priv struct GpuSample {
+    priv key: str = ""
+    priv name: str = ""
+    priv line: str = ""
+    priv load: Option<u64> = .None
+    priv load_kind: str = "GPU LOAD"
+    priv vram: Option<u64> = .None
+    priv unified_mib: Option<u64> = .None
+    priv fresh: bool = true
+    priv nvidia: Option<GpuMetrics> = .None
+}
+priv struct GpuTrack {
+    priv key: str
+    priv load: History = History {}
+    priv vram: History = History {}
+    priv unified_mib: History = History {}
+}
+priv fn gpu_history_value(mut h: History, value: Option<u64>) {
+    // Missing telemetry is not zero or an implied continuation. Restart the
+    // series after a gap until the graph can represent missing samples.
+    if value is .Some(n) { record(mut h, n) } else { h = History {} }
+}
+priv fn update_gpu_tracks(mut tracks: Vec<GpuTrack>, samples: Vec<GpuSample>) {
+    let active = Set.new<str>()
+    let ambiguous=Set.new<str>()
+    for sample in samples {if !sample.key.is_empty()&&!active.insert(sample.key.clone()){ambiguous.insert(sample.key.clone())}}
+    active.clear()
+    for sample in samples {
+        if sample.key.is_empty() || ambiguous.contains(sample.key) || !active.insert(sample.key.clone()) { continue }
+        let at = for i in 0..tracks.len() { if tracks[i].key == sample.key { break i } } else { tracks.len() }
+        if at == tracks.len() { tracks.push(GpuTrack { key: sample.key.clone() }) }
+        if !sample.fresh { continue }
+        gpu_history_value(mut tracks[at].load, sample.load)
+        gpu_history_value(mut tracks[at].vram, sample.vram)
+        gpu_history_value(mut tracks[at].unified_mib, sample.unified_mib)
+    }
+    let at = tracks.len()
+    while at > 0 {
+        at -= 1
+        if !active.contains(tracks[at].key) { let _ = (try tracks.swap_remove(at)).ok() }
+    }
+}
+priv fn gpu_track(tracks: Vec<GpuTrack>, key: str) -> GpuTrack {
+    for t in tracks { if t.key == key { return t.clone() } }
+    GpuTrack { key: key.clone() }
+}
+
+test "GPU histories follow stable identity across reordering and missing telemetry" {
+    let tracks: Vec<GpuTrack> = []
+    update_gpu_tracks(mut tracks, [GpuSample {key:"uuid-a",load:.Some(17),vram:.Some(60)},GpuSample {key:"agx",load:.Some(93),unified_mib:.Some(3012)}])
+    update_gpu_tracks(mut tracks, [GpuSample {key:"agx",load:.Some(12),unified_mib:.Some(3222)},GpuSample {key:"uuid-a",load:.Some(17),vram:.Some(60),fresh:false}])
+    let a=gpu_track(tracks,"uuid-a");let b=gpu_track(tracks,"agx")
+    assert a.load.values.len()==1 && a.load.values[0]==17
+    assert b.load.values==[93,12] && b.vram.values.is_empty() && b.unified_mib.values[1]==3222
+    update_gpu_tracks(mut tracks,[GpuSample {key:"agx"},GpuSample {key:"uuid-new",load:.Some(5)}])
+    assert gpu_track(tracks,"agx").load.values.is_empty()
+    assert gpu_track(tracks,"uuid-a").load.values.is_empty()
+    assert gpu_track(tracks,"uuid-new").load.values[0]==5
+}

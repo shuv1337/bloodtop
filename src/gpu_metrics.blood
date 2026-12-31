@@ -3,6 +3,7 @@ namespace bloodtop
 priv struct GpuMetrics {
     priv index: u64
     priv name: str
+    priv uuid: str = ""
     priv load: Option<u64> = .None
     priv vram_used: Option<u64> = .None
     priv vram_total: Option<u64> = .None
@@ -21,19 +22,23 @@ priv fn gpu_number(value: str) -> Option<u64> {
     let end = v.find(".") ?? v.len()
     (try std.num.parse_u64(v[0..end])).ok()
 }
+priv fn gpu_percent(value:str)->Option<u64> {
+    if gpu_number(value) is .Some(n){if n<=100{return .Some(n)}}
+    .None
+}
 priv fn nvidia_metrics(text: str) -> Vec<GpuMetrics> {
     let rows: Vec<GpuMetrics> = []
     for line in text.lines() {
         let f = line.split(",")
-        if f.len() != 14 { continue }
+        if f.len() != 14 && f.len() != 15 { continue }
         let .Some(index) = gpu_number(f[0]) else { continue }
         rows.push(GpuMetrics {
-            index, name: metric_name(f[1].trim()), load: gpu_number(f[2]),
+            index, name: metric_name(f[1].trim()), uuid: if f.len() == 15 && f[14].trim().starts_with("GPU-") && f[14].trim().len() <= 128 { metric_name(f[14].trim()) } else { "" }, load: gpu_percent(f[2]),
             vram_used: gpu_number(f[3]), vram_total: gpu_number(f[4]),
             temp: gpu_number(f[5]), power: gpu_number(f[6]),
-            enc: gpu_number(f[7]), dec: gpu_number(f[8]), clock: gpu_number(f[9]),
+            enc: gpu_percent(f[7]), dec: gpu_percent(f[8]), clock: gpu_number(f[9]),
             mem_clock: gpu_number(f[10]), pstate: metric_name(f[11].trim()),
-            mem_load: gpu_number(f[12]), power_limit: gpu_number(f[13])
+            mem_load: gpu_percent(f[12]), power_limit: gpu_number(f[13])
         })
     }
     rows

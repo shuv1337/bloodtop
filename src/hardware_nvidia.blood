@@ -4,13 +4,13 @@ priv fn nvidia_rows(text: str) -> Vec<str> {
     let lines: Vec<str> = []
     for row in text.lines() {
         let fields = row.split(",")
-        if fields.len() != 8 && fields.len() != 12 && fields.len() != 14 { continue }
+        if fields.len() != 8 && fields.len() != 12 && fields.len() != 14 && fields.len() != 15 { continue }
         let .Some(index) = (try std.num.parse_u64(fields[0].trim())).ok() else { continue }
         let extended = fields.len() >= 12
         let offset = if extended { 1u64 } else { 0u64 }
         let out = if extended { "GPU$index  ${metric_name(fields[1].trim())}" } else { "GPU  NVIDIA $index" }
         let labels = ["%", " MiB used", " MiB total", " C", " W", "% enc", "% dec", " MHz core", " MHz mem", "", "% mem", " W limit"]
-        for i in 1 + offset..fields.len() {
+        for i in 1 + offset..std.num.min(fields.len(),14) {
             let field = fields[i].trim()
             if extended && i == 11 {
                 if field.starts_with("P") && field.len() < 5 { out.push("  ${metric_name(field)}") }
@@ -28,7 +28,7 @@ priv fn nvidia_rows(text: str) -> Vec<str> {
 
 priv fn nvidia_query() -> str needs { std.sys.Process } {
     let cmd = std.sys.command("/usr/bin/nvidia-smi")
-    cmd.args.push("--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,utilization.encoder,utilization.decoder,clocks.current.graphics,clocks.current.memory,pstate,utilization.memory,power.limit")
+    cmd.args.push("--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,utilization.encoder,utilization.decoder,clocks.current.graphics,clocks.current.memory,pstate,utilization.memory,power.limit,uuid")
     cmd.args.push("--format=csv,noheader,nounits")
     cmd.timeout_ns = 250000000
     let .Some(result) = (try std.sys.Process.run(cmd)).ok() else { return "" }

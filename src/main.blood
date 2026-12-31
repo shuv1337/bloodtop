@@ -34,6 +34,7 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
     let width: u64 = 0
     let height: u64 = 0
     let mouse = false
+    let last_frame = ""
     loop {
         let fd = std.os.from_raw(1)
         let size = try std.sys.Tty.winsize(fd)
@@ -45,14 +46,18 @@ priv fn monitor(mut v: View, dir: str, live: bool) -> u8 needs {
             std.sys.Stdio.write_out(code)?
         }
         if ws.cols < 64 || ws.rows < 12 {
-            std.sys.Stdio.write_out("\x1b[H\x1b[JResize to 64x12")?
+            let resize_notice="\x1b[H\x1b[JResize to 64x12"
+            if last_frame!=resize_notice { std.sys.Stdio.write_out(resize_notice)?; last_frame=resize_notice }
+            width=0; height=0
         } else {
-            if tick || redraw || width != ws.cols.to_u64() || height != ws.rows.to_u64() {
+            let resized=width != ws.cols.to_u64() || height != ws.rows.to_u64()
+            if tick || redraw || resized {
                 height = ws.rows.to_u64()
                 width = ws.cols.to_u64()
                 update(mut dash, prev, now, v, width, height, tick)
             }
-            std.sys.Stdio.write_out(frame(mut v, dash, now, width, ws.rows.to_u64(), true))?
+            let next=frame(mut v,dash,now,width,ws.rows.to_u64(),true)
+            if resized || next!=last_frame { std.sys.Stdio.write_out(next)?; last_frame=next }
         }
         tick = false
         redraw = false
@@ -126,7 +131,7 @@ pub fn main() -> u8 needs {
                 i += 1
             },
             "-h" | "--help" => { std.sys.Stdio.write_out(usage())?; return 0 },
-            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1-shuv.preview5\n")?; return 0 },
+            "-v" | "--version" => { std.sys.Stdio.write_out("bloodtop 0.5.1-shuv.preview6\n")?; return 0 },
             "--btop-keys" => v.btop_keys = true,
             "--no-mouse" => v.cfg.mouse = false,
             "-t" | "--tty_on" => { v.custom = .None; v.cfg.graph = 2; v.cfg.theme = 3 },
