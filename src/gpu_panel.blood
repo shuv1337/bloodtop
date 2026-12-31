@@ -2,7 +2,7 @@ namespace bloodtop
 
 priv fn gpu_meter(mut out: str, b: Box, row: u64, label: str, value: Option<u64>, display: str, p: Palette, color: str) {
     let label_w = 5u64
-    let value_w = 12u64
+    let value_w=if b.w>=45{16u64}else{12u64}
     put(mut out, b.x, row, p.title, label)
     if b.w > label_w + value_w + 2 {
         let width = b.w - label_w - value_w - 2
@@ -24,14 +24,15 @@ priv fn rich_gpu_box(mut out: str, b: Box, gpu: GpuMetrics, history: GpuTrack, p
     let width = std.num.max(37, b.w * 49 / 100)
     let right = Box { x: b.x + b.w - width - 2, y: b.y + 1, w: width, h: b.h - 2 }
     let left = Box { x: b.x + 2, y: b.y + 2, w: b.w - width - 6, h: b.h - 3 }
-    put(mut out, left.x, b.y + 1, p.title, " GPU LOAD HISTORY  ${gpu_label(gpu.clock, " MHz")} ")
+    put(mut out,left.x,b.y+1,p.title,fit("GPU LOAD HISTORY · ${gpu_label(gpu.clock, " MHz")}",left.w))
+    for row in 1..b.h-1{put(mut out,right.x-2,b.y+row,p.border,"│")}
     if history.load.values.is_empty() { put(mut out,left.x,left.y,p.muted,"No valid history") }
     else { chart(mut out,left,history.load,p,100,style,"gpu") }
     let y = right.y
     gpu_meter(mut out, right, y, "GPU", gpu.load, "${gpu_label(gpu.load, "%")} ${gpu_label(gpu.temp, "C")}", p, "gpu")
     let power_pct: Option<u64> = .None
     if gpu.power is .Some(w) { if gpu.power_limit is .Some(limit) { if limit > 0 { power_pct = .Some(percent(w, limit)) } } }
-    gpu_meter(mut out, right, y + 1, "PWR", power_pct, "${gpu_label(gpu.power, "W")} ${gpu.pstate}", p, "gpu")
+    gpu_meter(mut out, right, y + 1, "PWR", power_pct, "${gpu_label(gpu.power, "")}/${gpu_label(gpu.power_limit, "W")} ${gpu.pstate}", p, "gpu")
     gpu_meter(mut out, right, y + 2, "ENC", gpu.enc, gpu_label(gpu.enc, "%"), p, "gpu")
     gpu_meter(mut out, right, y + 3, "DEC", gpu.dec, gpu_label(gpu.dec, "%"), p, "gpu")
     gpu_meter(mut out, right, y + 4, "VRAM", gpu_vram_pct(gpu), "${gib_from_mib(gpu.vram_used)}/${gib_from_mib(gpu.vram_total)}", p, "used")

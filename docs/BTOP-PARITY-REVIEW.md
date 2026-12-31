@@ -89,3 +89,21 @@ Three alternating 4.5 s sessions with intended GPU/CPU/memory/network/disk/proce
 - Apple PMP aggregate die hotspot is labeled SoC (not GPU/per-core temperature); macsmc total system power is labeled System (not CPU package power). Frequency fallback uses the highest current `scaling_cur_freq` across policies, not nominal max. Signed battery micro-watts/current supported, kernel ETA remains authoritative.
 - The Graphite palette has clearer panel accent headings, memory categories and process program text, including at idle; battery-only hosts no longer waste space on an empty GPU history.
 - Hardware-confirmed on Linux ARM64 M3 Pro with aurora-g15 driver: native platform telemetry, no kernel module changes, no root access. Other Asahi releases/driver variants and Apple GPU load under sustained work need follow-up qualification.
+
+### Preview 7: information hierarchy and native terminal geometry
+
+Separate nested CPU detail card with real sparse logical CPU IDs and per-core
+history; hotplug/invalid deltas do not shift or invent history. CCD, package
+and Apple SoC measurements remain explicitly aggregate, not fabricated
+per-core temperatures. Keep named GPU load/VRAM or AGX unified-resident
+history, show NVIDIA power against the reported limit, and separate chart
+from readouts. Disk cards use actual statvfs usage percentage and source-keyed
+rates/history; shared aliases retain capacity but no duplicate I/O legend.
+Process columns allocate their exact display width and anchor CPU% at right.
+Meter color bands reduce repeated escape sequences without dropping cells;
+this is not an active-frame cell diff.
+
+`tests/pty_visual.py` rasterizes actual isolated 120x50, 88x25 and 150x45
+terminal frames in memory: checks logical core identities, cell bounds,
+nested panels and exact stale-cell erasure when closing a paused help overlay.
+No raw process command dump or screenshots leave the host.

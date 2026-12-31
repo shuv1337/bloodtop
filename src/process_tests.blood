@@ -93,3 +93,16 @@ test "folded process rollups sum descendant activity while actions retain parent
     assert own.count == 1
     assert process_rows(ps, 0, false, true, "").len() == 3
 }
+
+test "adaptive task columns anchor CPU at right with exact cell width" {
+    let ps=process_fixture()
+    ps.rows[0].command="/synthetic/long/command --flag"
+    ps.rows[0].cpu_tenths=1234
+    for width in [48u64,52u64,60u64,72u64,90u64,120u64]{
+        let loads:Vec<u64>=[]
+        let lines=process_lines(mut loads,ps,width,6,0,3,false,false,"worker",false)
+        assert cell_count(lines[0])==width && cell_count(lines[1])==width
+        assert lines[0].ends_with("CPU%")&&lines[1].ends_with("123.4")
+        if width>=60{assert lines[0].contains("Command")}
+    }
+}

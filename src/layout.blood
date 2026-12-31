@@ -47,8 +47,10 @@ priv fn bar(mut out: str, x: u64, y: u64, width: u64, value: u64, p: Palette, ke
     let used = (std.num.min(value, 100) * width + 50) / 100
     let g = ramp(p, key)
     put(mut out, x, y, p.graph, "")
+    let previous=101u64
     for i in 0..used {
-        if !p.ramps.is_empty() { tint(mut out, g, (i + 1) * 100 / width) }
+        let band=((i+1)*100/width)/10*10
+        if !p.ramps.is_empty()&&band!=previous{tint(mut out,g,band);previous=band}
         out.push("▌")
     }
     out.push(p.muted)
@@ -86,12 +88,14 @@ priv fn chart(mut out: str, b: Box, h: History, p: Palette, minimum: u64, style:
         put(mut out, b.x, y, p.graph, "")
         if !p.ramps.is_empty() && b.h > 1 { tint(mut out, g, r * 100 / (b.h - 1)) }
         if down && !paired { out.push("\x1b[7m") }
+        let previous=101u64
         for col in 0..b.w {
             let i = if paired { col * 2 } else { col }
             let a = std.num.min(steps, delta(levels[i], r * steps))
             let z = if paired { std.num.min(steps, delta(levels[i + 1], r * steps)) } else { a }
             if b.h == 1 && (a + z) > 0 && !p.ramps.is_empty() {
-                tint(mut out, g, percent(std.num.max(a, z), steps))
+                let band=percent(std.num.max(a,z),steps)
+                if band!=previous{tint(mut out,g,band);previous=band}
             }
             if paired { out.push_char(dots(a, z, down)) }
             else { out.push([" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"][if down { 8 - a } else { a }]) }
@@ -101,49 +105,57 @@ priv fn chart(mut out: str, b: Box, h: History, p: Palette, minimum: u64, style:
 }
 
 priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
-    let state = if v.paused { "paused" } else { "${v.cfg.interval} ms" }
-    outline(mut out, b, p, " 1 CPU | ${dash.cpu_name} | $state ", "cpu")
-    let side = std.num.min(62, b.w / 2)
-    let x = b.x + b.w - side
-    let w = b.w - side - 4
-    let busy = dash.load
-    put(mut out, x, b.y + 1, p.title, "CPU")
-    bar(mut out, x + 5, b.y + 1, side - 13, busy, p, "cpu")
-    put(mut out, x + side - 6, b.y + 1, p.text, "$busy%")
-    let max_rows = if dash.cpu_sensors.is_empty() { b.h - 3 } else { b.h - 4 }
-    let cols = std.num.min(std.num.max(1, side / 13), std.num.max(1, dash.cores.len()))
-    let rows = std.num.min(max_rows, (dash.cores.len() + cols - 1) / cols)
-    let step = (side - 1) / cols
-    for i in 0..std.num.min(dash.cores.len(), rows * cols) {
-        let y = b.y + 2 + i % rows
-        let left = x + (i / rows) * step
-        let c = dash.cores[i]
-        let field = ""
-        field.push_pad_end("C$i", 4, std.text.Char(' '))
-        field.push_u64_pad_start(c, 3, std.text.Char(' '))
-        field.push("% ")
-        put(mut out, left, y, p.text, field)
-        if step >= 12 { bar(mut out, left + 9, y, step - 10, c, p, "cpu") }
+    let state=if v.paused{"paused"}else{"${v.cfg.interval} ms"}
+    let presets=if v.btop_keys{"p/P presets"}else{"0/!/@/# presets"}
+    outline(mut out,b,p," 1 CPU | $state | ? help | o options | $presets ", "cpu")
+    let side=std.num.min(66,b.w*55/100)
+    let card=Box{x:b.x+b.w-side-1,y:b.y+1,w:side,h:b.h-2}
+    outline(mut out,card,p," ${dash.cpu_name} ","cpu")
+    let x=card.x+2
+    let w=card.x-b.x-4
+    let busy=dash.load
+    put(mut out,x,card.y+1,p.title,"CPU")
+    bar(mut out,x+5,card.y+1,card.w-14,busy,p,"cpu")
+    put(mut out,card.x+card.w-6,card.y+1,p.text,"$busy%")
+    let sensors=!dash.cpu_sensors.is_empty()
+    let max_rows=card.h-3-if sensors{1u64}else{0u64}
+    let cols=std.num.min(std.num.max(1,(card.w-4)/14),std.num.max(1,dash.cores.len()))
+    let rows=std.num.min(max_rows,(dash.cores.len()+cols-1)/cols)
+    let step=(card.w-4)/cols
+    for i in 0..std.num.min(dash.cores.len(),rows*cols){
+        let t=dash.cores[i]
+        let y=card.y+2+i%rows
+        let left=x+(i/rows)*step
+        let name=""
+        name.push_pad_end(fit("C${t.id}",5),5,std.text.Char(' '))
+        put(mut out,left,y,p.text,name)
+        let pct=if t.load is .Some(n){"$n%"}else{"--"}
+        let value=""
+        value.push_pad_start(pct,4,std.text.Char(' '))
+        let graph_width=delta(step,10)
+        if graph_width>0&&!t.history.values.is_empty(){
+            chart(mut out,Box{x:left+5,y,w:graph_width,h:1},t.history,p,100,v.cfg.graph,"cpu")
+        }
+        put(mut out,left+step-5,y,p.text,value)
     }
-    if !dash.cpu_sensors.is_empty() {
-        put(mut out, x, b.y + b.h - 2, p.title, fit(dash.cpu_sensors, side - 2))
-    }
-    let focused = v.core % (dash.cores.len() + 1) != 0 && dash.panels[0].len() > 2
-    if focused { put(mut out, b.x + 2, b.y + 1, p.title, fit(dash.panels[0][2].trim(), w)) }
-    let depth = b.h - 4
-    if !focused {
-        put(mut out, b.x + 2, b.y + 1, p.muted, "CPU HISTORY · 100%")
-    }
-    chart(mut out, Box { x: b.x + 2, y: b.y + 2, w, h: depth }, dash.cpu, p, 100, v.cfg.graph, "cpu")
-    if dash.panels[0].len() > 1 {
-        let label = fit(dash.panels[0][1].trim(), w)
-        let split = label.find(" MHz  ") ?? label.len()
-        put(mut out, b.x + 2, b.y + b.h - 2, p.text, "")
-        if split < label.len() && label.ends_with(" C") {
-            out.push(label[0..split + 6])
-            if !p.ramps.is_empty() { tint(mut out, ramp(p, "temp"), number(label[split + 6..label.len() - 2])) }
-            out.push(label[split + 6..])
-        } else { out.push(label) }
+    let omitted=delta(dash.cores.len(),rows*cols)
+    if sensors{put(mut out,x,card.y+card.h-2,p.title,fit(dash.cpu_sensors,card.w-4))}
+    if omitted>0{put(mut out,card.x+card.w-std.num.min(17,card.w-4),card.y+card.h-1,p.muted,fit(" +$omitted CPUs ",16))}
+    let focused=v.core%(dash.cores.len()+1)!=0&&dash.panels[0].len()>2
+    let label=if focused{dash.panels[0][2].trim()}else{"CPU HISTORY · 100%"}
+    put(mut out,b.x+2,b.y+1,p.title,fit(label,w))
+    chart(mut out,Box{x:b.x+2,y:b.y+2,w,h:b.h-5},dash.cpu,p,100,v.cfg.graph,"cpu")
+    if dash.panels[0].len()>1{
+        let summary=dash.panels[0][1].trim()
+        let load=summary.find("  load ")??summary.len()
+        let clock=summary.find(" MHz")??summary.len()
+        let up=summary[0..load].clone()
+        put(mut out,b.x+2,b.y+b.h-2,p.text,fit(up,w))
+        if load<summary.len(){
+            let rest=summary[load+2..].clone()
+            let end=if clock<summary.len(){std.num.min(rest.len(),clock-load-2+4)}else{rest.len()}
+            put(mut out,b.x+2,b.y+b.h-3,p.text,fit(rest[0..end],w))
+        }
     }
 }
 
@@ -191,7 +203,8 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
     let sort = sort_name(v.cfg.sort)
     let direction = if v.cfg.reverse { "<" } else { ">" }
     let tree = if v.cfg.tree { "tree" } else { "list" }
-    outline(mut out, b, p, " 5 PROC  $count   / ${v.filter}   $tree   $direction $sort ", "proc")
+    let filter=if v.filter.is_empty(){"/ filter"}else{"/ ${v.filter}"}
+    outline(mut out,b,p," 5 PROC $count | $tree $direction $sort | $filter ","proc")
     v.task_left = b.x
     v.task_right = b.x + b.w - 1
     v.first_row = b.y + 1
@@ -206,10 +219,11 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
         let color = if i == 0 { p.title } else if line.starts_with(">") { p.selected } else { p.text }
         put(mut out, b.x + 2, b.y + i + 1, color, "")
         if i > 0 && i <= loads.len() && !line.starts_with(">") && !p.ramps.is_empty() && b.w >= 52 && !v.cfg.tree && v.cfg.sort < 7 && !v.detail {
-            let split = delta(cell_count(line), 13)
+            let cols=process_columns(b.w-4)
+            let split=delta(cell_count(line),cols.graph+cols.cpu+2)
             let head = fit_cells(line, split)
             let pid = fit_cells(head, 9)
-            let program = fit_cells(head, if b.w - 4 >= 72 { 22u64 } else { 19u64 })
+            let program=fit_cells(head,9+cols.program)
             out.push(pid)
             tint(mut out, ramp(p, "cpu"), 35)
             out.push(program[pid.len()..])
@@ -296,6 +310,7 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     let out = ""
     v.bottom = height
     let top = std.num.clamp((height + 4) / 5, 8, 12)
+    if height >= 42 && dash.cores.len() >= 17 { top = std.num.max(top, 12) }
     let total_lower = height - top - 1
     let has_hw = dash.panels.len() > 4 && !dash.panels[4].is_empty()
     let has_gpu = has_hw && (for line in dash.panels[4] { if line.trim().starts_with("GPU") { break true } } else { false })

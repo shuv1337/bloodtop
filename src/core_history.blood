@@ -1,0 +1,51 @@
+namespace bloodtop
+
+priv struct CoreTrack {
+    priv id: str
+    priv load: Option<u64> = .None
+    priv history: History = History {}
+}
+
+// Logical core IDs come from /proc/stat, not vector indices. CPU hotplug
+// and unavailable samples cannot shift an old core's history to another ID.
+priv fn update_cores(mut tracks: Vec<CoreTrack>, prev: Sample, now: Sample, tick: bool) {
+    if !tick { return }
+    let ids:Vec<str> = [key.clone() for key in now.cores.keys_view()]
+    ids.sort_unstable_by { a,b => number(a).cmp(number(b)) }
+    let next:Vec<CoreTrack>=[]
+    for id in ids {
+        let track=for t in tracks {if t.id==id {break t.clone()}}else{CoreTrack{id:id.clone()}}
+        let core=now.cores.lookup(id)
+        let before=prev.cores.lookup(id)
+        track.load=.None
+        if core is .Some(c) {if before is .Some(p) {
+            if c.ticks>p.ticks && c.idle>=p.idle {
+                let span=c.ticks-p.ticks
+                let idle=c.idle-p.idle
+                if idle<=span {track.load=.Some(percent(span-idle,span))}
+            }
+        }}
+        if track.load is .Some(n){record(mut track.history,n)}else{track.history=History{}}
+        next.push(move track)
+    }
+    tracks=move next
+}
+
+test "logical CPU histories preserve sparse identities and gaps" {
+    let a=Sample{time:1};let b=Sample{time:2}
+    a.cores.insert("12",CpuTime{ticks:100,idle:70,user:0,system:0,wait:0})
+    a.cores.insert("2",CpuTime{ticks:100,idle:80,user:0,system:0,wait:0})
+    b.cores.insert("12",CpuTime{ticks:200,idle:90,user:0,system:0,wait:0})
+    b.cores.insert("2",CpuTime{ticks:200,idle:150,user:0,system:0,wait:0})
+    b.cores.insert("7",CpuTime{ticks:30,idle:10,user:0,system:0,wait:0})
+    let tracks:Vec<CoreTrack>=[]
+    update_cores(mut tracks,a,b,true)
+    assert tracks.len()==3 && tracks[0].id=="2" && tracks[0].load==.Some(30)
+    assert tracks[1].id=="7" && tracks[1].load.is_none() && tracks[1].history.values.is_empty()
+    assert tracks[2].id=="12" && tracks[2].history.values==[80]
+    let _=b.cores.remove("2")
+    update_cores(mut tracks,a,b,true)
+    assert tracks.len()==2 && tracks[1].id=="12" && tracks[1].history.values==[80,80]
+    update_cores(mut tracks,b,b,true)
+    assert tracks[1].history.values.is_empty()
+}

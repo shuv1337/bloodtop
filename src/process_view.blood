@@ -202,6 +202,26 @@ priv fn process_details(p: Process, uptime: u64, width: u64, clock_hz: u64) -> V
     lines
 }
 
+@derive(Copy)
+priv struct ProcessColumns {
+    priv program:u64
+    priv command:u64
+    priv user:u64
+    priv mem:u64
+    priv graph:u64
+    priv cpu:u64
+}
+
+priv fn process_columns(width:u64)->ProcessColumns{
+    let cols=ProcessColumns{program:if width>=72{12u64}else{10u64},command:0,
+        user:if width>=72{7u64}else{5u64},mem:if width>=72{7u64}else{6u64},
+        graph:if width>=72{7u64}else{4u64},cpu:7}
+    let fixed=13+cols.program+cols.user+cols.mem+cols.graph+cols.cpu
+    let extra=delta(width,fixed)
+    if extra>=8{cols.command=extra-1}else{cols.program+=extra}
+    cols
+}
+
 priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u64, selected: u64, sort: u64, reverse: bool, tree: bool, filter: str, detail: bool, ascii: bool = false) -> Vec<str> {
     if width == 0 || height == 0 { return [] }
     let rows = process_rows(ps, sort, reverse, tree, filter)
@@ -214,12 +234,13 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
     let totals = if tree && filter.is_empty() { tree_rollups(ps) } else { Map.new<u64, Rollup>() }
     let wide = width >= 48 && !tree
     let io = sort >= 7
-    let prog = if width >= 72 { 13u64 } else { 10u64 }
-    let graph_w = if width >= 72 { 8u64 } else { 5u64 }
-    let user_w = if width >= 72 { 7u64 } else { 5u64 }
-    let mem_w = if width >= 72 { 8u64 } else { 6u64 }
-    let cpu_w = 7u64
-    let comm = delta(width, 12 + prog + user_w + mem_w + graph_w + cpu_w)
+    let cols=process_columns(width)
+    let prog=cols.program
+    let graph_w=cols.graph
+    let user_w=cols.user
+    let mem_w=cols.mem
+    let cpu_w=cols.cpu
+    let comm=cols.command
     let header = if io { "     PID S  CPU% READ KiB/s WRITE KiB/s PROCESS" }
         else if wide {
             let h = "     PID "
@@ -227,8 +248,9 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
             if comm >= 7 { h.push(" "); h.push_pad_end("Command", comm, std.text.Char(' ')) }
             h.push(" ")
             h.push_pad_end("User", user_w, std.text.Char(' '))
+            h.push(" ")
             h.push_pad_start("MemB", mem_w, std.text.Char(' '))
-            h.push(std.text.repeat(" ", graph_w + 1))
+            h.push(std.text.repeat(" ", graph_w + 2))
             h.push_pad_start("CPU%", cpu_w, std.text.Char(' '))
             h
         } else { "     PID S  CPU%  RSS MiB USER      PROCESS" }
@@ -249,9 +271,11 @@ priv fn process_lines(mut loads: Vec<u64>, ps: Processes, width: u64, height: u6
             line.push(" ")
             line.push_pad_end(fit_cells(p.user, user_w), user_w, fill)
             let mem = if p.rss >= 1048576 { "${p.rss / 1048576}.${p.rss % 1048576 * 10 / 1048576}G" } else if p.rss >= 1024 { "${p.rss / 1024}M" } else { "${p.rss}K" }
+            line.push(" ")
             line.push_pad_start(mem, mem_w, fill)
             line.push(" ")
             line.push(process_spark(p, graph_w, ascii))
+            line.push(" ")
             line.push_pad_start(cpu_decimal(p), cpu_w, fill)
             lines.push(fit_cells(line, width))
             continue

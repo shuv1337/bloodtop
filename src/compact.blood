@@ -61,50 +61,84 @@ test "left column telemetry stays concise and uses actual units" {
     assert network_compact("Auto eth0 192.0.2.1 down 72 up 47 KiB/s") == "Auto eth0 192.0.2.1"
 }
 
+priv struct MountDisplay {
+    priv path: str
+    priv name: str
+    priv usage: u64
+    priv capacity: str
+    priv shared: bool
+}
+
+priv fn mount_display(raw:str)->Option<MountDisplay>{
+    if !raw.starts_with("/"){return .None}
+    let at=raw.find("  ")??{return .None}
+    let path=raw[0..at].clone()
+    let fields=raw[at+2..].split_whitespace()
+    if fields.len()<3||!fields[0].ends_with("%"){return .None}
+    let share=(try std.num.parse_u64(fields[0][0..fields[0].len()-1])).ok()?
+    if share>100{return .None}
+    let scale=if fields[2]=="GiB"{1024u64}else if fields[2]=="MiB"{1u64}else{return .None}
+    let capacity=volume_mib(number(capacity_part(fields[1]))*scale)
+    let parts=path.split("/")
+    let name=if path=="/"{"root"}else{parts[parts.len()-1].clone()}
+    .Some(MountDisplay{path,name,usage:share,capacity,shared:raw.contains(" shared I/O")})
+}
+
 priv fn disk_box(mut out: str, b: Box, dash: Dashboard, p: Palette, style: u64, dense: bool) {
-    outline(mut out, b, p, " 4 DISK (*src =shared) ", "disk")
-    let y = b.y + 1
-    let limit = b.y + b.h - 1
-    let width = b.w - 4
-    let has_mounts = for row in dash.panels[3] {
-        if row.trim().starts_with("/") { break true }
-    } else { false }
-    for i in 1..dash.panels[3].len() {
-        if y >= limit { break }
-        let raw = dash.panels[3][i].trim()
-        if dense && has_mounts && !raw.starts_with("/") { continue }
-        let line = disk_compact(raw, width)
-        if dense {
-            let split = line.find(" R") ?? line.find(" shared") ?? line.find(" I/O") ?? line.len()
-            let fields = raw.split("  ")
-            let path = fields[0]
-            let base = line[0..split]
-            put(mut out, b.x + 2, y, p.title, fit(if line.contains(" shared") { "$base =" } else { base.clone() }, width))
-            y += 1
-            let track = for j in 0..dash.disk_tracks.len() { if dash.disk_tracks[j].path == path { break j } } else { dash.disk_tracks.len() }
-            if track < dash.disk_tracks.len() {
-                let t = dash.disk_tracks[track]
-                if y < limit {
-                    let left = fit("R${short_kib(t.rx)}/s${if t.source_only { "*" } else { "" }}", 9)
-                    put(mut out, b.x + 2, y, p.text, left)
-                    if width > 10 { chart(mut out, Box { x: b.x + 11, y, w: width - 9, h: 1 }, t.received, p, 1, style, "available") }
-                    y += 1
-                }
-                if y < limit {
-                    put(mut out, b.x + 2, y, p.text, fit("W${short_kib(t.tx)}/s", 9))
-                    if width > 10 { chart(mut out, Box { x: b.x + 11, y, w: width - 9, h: 1 }, t.sent, p, 1, style, "used") }
-                    y += 1
-                }
-            } else if split < line.len() && y < limit && !line.contains(" shared") {
-                put(mut out, b.x + 2, y, p.muted, fit(line[split..].trim(), width))
-                y += 1
+    outline(mut out,b,p," 4 DISK /s *src =share ","disk")
+    let y=b.y+1
+    let limit=b.y+b.h-1
+    let width=b.w-4
+    let mounts:Vec<MountDisplay>=[]
+    if dense {
+        for row in dash.panels[3] {if mount_display(row.trim()) is .Some(m){mounts.push(m)}}
+    }
+    if dense&&!mounts.is_empty(){
+        for i in 0..mounts.len(){
+            if y>=limit{break}
+            let m=mounts[i]
+            let tail="${m.usage}% ${m.capacity}"
+            let name=fit(if m.shared{"${m.name} ="}else{m.name.clone()},delta(width,tail.len()+1))
+            put(mut out,b.x+2,y,if m.shared{p.muted}else{p.title},name)
+            put(mut out,b.x+b.w-2-tail.len(),y,p.text,tail)
+            y+=1
+            let reserve=mounts.len()-i-1
+            let spare=delta(limit-y,reserve)
+            if spare>0&&!m.shared{
+                // The capacity meter displays the actual statvfs percentage;
+                // it is not a busy/I/O graph, and aliases are not charged twice.
+                let meter=if width>=22{width/2}else{width}
+                bar(mut out,b.x+2,y,meter,m.usage,p,if m.usage>=90{"used"}else{"available"})
+                let track=for j in 0..dash.disk_tracks.len(){if dash.disk_tracks[j].path==m.path{break j}}else{dash.disk_tracks.len()}
+                if track<dash.disk_tracks.len()&&width>=22{
+                    let t=dash.disk_tracks[track]
+                    let text=fit("${short_kib(t.rx)}↓ ${short_kib(t.tx)}↑${if t.source_only{"*"}else{""}}",width-meter-1)
+                    put(mut out,b.x+3+meter,y,p.text,text)
+                    if spare>=2{
+                        y+=1
+                        let half=width/2
+                        chart(mut out,Box{x:b.x+2,y,w:half-1,h:1},t.received,p,1,style,"available")
+                        chart(mut out,Box{x:b.x+2+half,y,w:width-half,h:1},t.sent,p,1,style,"used")
+                    }
+                }else if width>=22{put(mut out,b.x+3+meter,y,p.muted,"I/O --")}
+                y+=1
             }
-        } else {
-            put(mut out, b.x + 2, y, p.text, fit(line, width))
-            y += 1
         }
+        let shown=std.num.min(mounts.len(),b.h-2)
+        if shown<mounts.len(){put(mut out,b.x+b.w-10,b.y+b.h-1,p.muted,"+${mounts.len()-shown} more")}
+        return
     }
-    if !dense && y < limit {
-        chart(mut out, Box { x: b.x + 2, y, w: width, h: limit - y }, dash.disk, p, 1, style, "used")
+    for i in 1..dash.panels[3].len(){
+        if y>=limit{break}
+        put(mut out,b.x+2,y,p.text,fit(disk_compact(dash.panels[3][i].trim(),width),width))
+        y+=1
     }
+    if !dense&&y<limit{chart(mut out,Box{x:b.x+2,y,w:width,h:limit-y},dash.disk,p,1,style,"used")}
+}
+
+test "mount labels preserve capacity and distinguish shared aliases"{
+    let m=mount_display("/var/cache/pacman/pkg  86% 1594/1860 GiB shared I/O")??{assert false;return}
+    assert m.name=="pkg"&&m.usage==86&&m.capacity=="1.8T"&&m.shared
+    assert mount_display("nvme0n1 R 0 W 0 KiB/s").is_none()
+    assert mount_display("/  110% 1/2 GiB").is_none()
 }

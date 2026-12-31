@@ -1,7 +1,7 @@
 namespace bloodtop
 
 priv struct Dashboard {
-    priv cores: Vec<u64> = []
+    priv cores: Vec<CoreTrack> = []
     priv cpu_name: str = ""
     priv cpu_sensors: str = ""
     priv load: u64 = 0
@@ -57,13 +57,7 @@ priv fn update(mut dash: Dashboard, prev: Sample, now: Sample, v: View, width: u
     dash.load = busy
     dash.rx = rx
     dash.tx = tx
-    dash.cores.clear()
-    for id in now.cores.keys_view() {
-        let .Some(core) = now.cores.lookup(id) else { continue }
-        let last = prev.cores.lookup(id) ?? core
-        let total = delta(core.ticks, last.ticks)
-        dash.cores.push(percent(delta(total, delta(core.idle, last.idle)), total))
-    }
+    update_cores(mut dash.cores,prev,now,tick)
     if tick {
         record(mut dash.cpu, busy)
         record(mut dash.user, percent(delta(now.user, prev.user), ticks))
