@@ -82,3 +82,10 @@ Three alternating 4.5 s sessions with intended GPU/CPU/memory/network/disk/proce
 - Collapsed branches show descendant count and sums of CPU/RSS (RSS may include shared pages); CPU, memory, and thread sorting use those same aggregates. Filtered and I/O-specific views do not imply group I/O coverage. PID/start identity and older-parent validation prevent reused-PID ancestry or implicit group actions. Inspect, nice, and signal still target the exact selected parent PID, not descendants.
 - Inspect only the selected PID's `smaps_rollup` for PSS, private RSS and swap. Confirm identity before/after; unavailable data remains unavailable. No all-process smaps scan.
 - Mouse footer and process column sort hitboxes are computed from rendered labels. Blank-space clicks and non-left clicks cannot accidentally trigger commands; wheel scope is limited to the actual process or overlay panel. No broad click-to-quit regions.
+
+### Preview 5: Apple Silicon Linux (Arch/Asahi)
+
+- Detect Apple AGX GPU from the platform device's own Apple AGX compatible identity, not a PCI vendor ID; do not confuse apple-drm display controllers with GPUs. Parse firmware utilization status, tiler/renderer/device load, actual achieved clock and P-state from `agx_stats`. Display resident unified memory from `gpu_memory` user + kernel resident bytes, not invented dedicated VRAM or unsupported limits. Unavailable metrics remain absent.
+- Apple PMP aggregate die hotspot is labeled SoC (not GPU/per-core temperature); macsmc total system power is labeled System (not CPU package power). Frequency fallback uses the highest current `scaling_cur_freq` across policies, not nominal max. Signed battery micro-watts/current supported, kernel ETA remains authoritative.
+- The Graphite palette has clearer panel accent headings, memory categories and process program text, including at idle; battery-only hosts no longer waste space on an empty GPU history.
+- Hardware-confirmed on Linux ARM64 M3 Pro with aurora-g15 driver: native platform telemetry, no kernel module changes, no root access. Other Asahi releases/driver variants and Apple GPU load under sustained work need follow-up qualification.

@@ -36,7 +36,8 @@ priv fn outline(mut out: str, b: Box, p: Palette, name: str, panel: str) {
     if p.borders.lookup(panel) is .Some(code) { border.push(code) }
     let label = fit(name, b.w - 6)
     let rule = std.text.repeat("─", b.w - cell_count(label) - 6)
-    put(mut out, b.x, b.y, border, "╭─┤${p.title}$label${border}├$rule─╮")
+    let panel_color = p.borders.lookup(panel) ?? ""
+    put(mut out, b.x, b.y, border, "╭─┤${p.title}$panel_color$label${border}├$rule─╮")
     let fill = std.text.repeat(" ", b.w - 2)
     for i in 1..b.h - 1 { put(mut out, b.x, b.y + i, border, "│$fill│") }
     put(mut out, b.x, b.y + b.h - 1, border, "╰${std.text.repeat("─", b.w - 2)}╯")
@@ -125,7 +126,7 @@ priv fn cpu_box(mut out: str, b: Box, dash: Dashboard, v: View, p: Palette) {
         if step >= 12 { bar(mut out, left + 9, y, step - 10, c, p, "cpu") }
     }
     if !dash.cpu_sensors.is_empty() {
-        put(mut out, x, b.y + b.h - 2, p.muted, fit(dash.cpu_sensors, side - 2))
+        put(mut out, x, b.y + b.h - 2, p.title, fit(dash.cpu_sensors, side - 2))
     }
     let focused = v.core % (dash.cores.len() + 1) != 0 && dash.panels[0].len() > 2
     if focused { put(mut out, b.x + 2, b.y + 1, p.title, fit(dash.panels[0][2].trim(), w)) }
@@ -159,7 +160,9 @@ priv fn mem_box(mut out: str, b: Box, now: Sample, dash: Dashboard, p: Palette, 
             let total = if i == 4 { now.swap } else { now.total }
             let share = percent(values[i], total)
             let value = volume_mib(values[i] / 1024)
-            put(mut out, b.x + 2, y, p.title, fit("${names[i]} $value", b.w - 4))
+            put(mut out, b.x + 2, y, p.title, "")
+            if !p.ramps.is_empty() { tint(mut out, ramp(p, keys[i]), 65) }
+            out.push(fit("${names[i]} $value", b.w - 4))
             put(mut out, b.x + 2, y + 1, p.muted, "$share%")
             let hist = match i { 0 => dash.mem, 1 => dash.mem_available, 2 => dash.mem_cached, 3 => dash.mem_free, 4 => dash.mem_swap, _ => dash.mem_buffers }
             if block > 2 {
@@ -205,7 +208,13 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
         if i > 0 && i <= loads.len() && !line.starts_with(">") && !p.ramps.is_empty() && b.w >= 52 && !v.cfg.tree && v.cfg.sort < 7 && !v.detail {
             let split = delta(cell_count(line), 13)
             let head = fit_cells(line, split)
-            out.push(head)
+            let pid = fit_cells(head, 9)
+            let program = fit_cells(head, if b.w - 4 >= 72 { 22u64 } else { 19u64 })
+            out.push(pid)
+            tint(mut out, ramp(p, "cpu"), 35)
+            out.push(program[pid.len()..])
+            out.push(p.text)
+            out.push(head[program.len()..])
             tint(mut out, ramp(p, "process"), loads[i - 1])
             out.push(line[head.len()..])
         } else { out.push(line) }
@@ -218,7 +227,8 @@ priv fn task_box(mut out: str, b: Box, dash: Dashboard, mut v: View, p: Palette)
 }
 
 priv fn device_box(mut out: str, b: Box, lines: Vec<str>, p: Palette) {
-    outline(mut out, b, p, " 6 GPU  |  POWER ", "gpu")
+    let have_gpu = for line in lines { if line.trim().starts_with("GPU") { break true } } else { false }
+    outline(mut out, b, p, if have_gpu { " 6 GPU  |  POWER " } else { " 6 BATTERY / POWER " }, "gpu")
     let y = b.y + 1
     let devices = std.num.min(lines.len(), b.h - 2)
     for line in lines {
@@ -288,7 +298,12 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
     let top = std.num.clamp((height + 4) / 5, 8, 12)
     let total_lower = height - top - 1
     let has_hw = dash.panels.len() > 4 && !dash.panels[4].is_empty()
-    let full_hw = if has_hw && height >= 35 { if !dash.hardware.nvidia_detail.is_empty() { std.num.clamp(height / 5, 8, 11) } else { std.num.min(9, std.num.max(6, dash.panels[4].len() * 2 + 3)) } } else { 0 }
+    let has_gpu = has_hw && (for line in dash.panels[4] { if line.trim().starts_with("GPU") { break true } } else { false })
+    let full_hw = if has_hw && height >= 35 {
+        if !dash.hardware.nvidia_detail.is_empty() { std.num.clamp(height / 5, 8, 11) }
+        else if has_gpu { std.num.min(9, std.num.max(6, dash.panels[4].len() * 2 + 3)) }
+        else { std.num.min(5, dash.panels[4].len() + 2) }
+    } else { 0 }
     let lower = total_lower - full_hw
     let start = (if v.cfg.cpu_bottom { 1 } else { top + 1 }) + full_hw
     let side = std.num.clamp(width * v.cfg.split / 100, 39, width - 48)
@@ -300,12 +315,15 @@ priv fn wide_frame(mut v: View, dash: Dashboard, now: Sample, width: u64, height
         let gpu_y = if v.cfg.cpu_bottom { 1 } else { top + 1 }
         if !dash.hardware.nvidia_detail.is_empty() {
             rich_gpu_box(mut out, Box { x: 1, y: gpu_y, w: width, h: full_hw }, dash, p, v.cfg.graph, v.gpu)
-        } else {
+        } else if has_gpu {
             let detail_width = std.num.clamp(width * 2 / 3, 58, width - 20)
             device_box(mut out, Box { x: 1, y: gpu_y, w: detail_width, h: full_hw }, dash.panels[4], p)
             let graph_box = Box { x: detail_width + 1, y: gpu_y, w: width - detail_width, h: full_hw }
-            outline(mut out, graph_box, p, " GPU LOAD HISTORY ", "gpu")
+            let history_label = if dash.gpu.values.is_empty() { " GPU LOAD HISTORY " } else { " GPU LOAD ${dash.gpu.values[(dash.gpu.next + 159) % 160]}% " }
+            outline(mut out, graph_box, p, history_label, "gpu")
             chart(mut out, Box { x: graph_box.x + 2, y: graph_box.y + 1, w: graph_box.w - 4, h: graph_box.h - 2 }, dash.gpu, p, 100, v.cfg.graph, "gpu")
+        } else {
+            device_box(mut out, Box { x: 1, y: gpu_y, w: width, h: full_hw }, dash.panels[4], p)
         }
     }
     let task_width = width - side

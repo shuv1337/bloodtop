@@ -43,23 +43,23 @@ priv fn colors(t: Theme) -> Palette {
 
 priv fn blood_palette() -> Palette {
     let p = colors(Theme {
-        bg: "12;14;20", border: "95;112;140", title: "224;229;238", text: "206;215;228",
+        bg: "12;14;20", border: "113;150;200", title: "181;221;255", text: "206;215;228",
         graph: "112;171;218", muted: "112;126;149", selection: "46;61;82",
         highlight: "246;250;255",
     })
     p.meter = "\x1b[38;2;65;77;96m"
-    p.borders.insert("mem", "\x1b[38;2;86;161;152m")
-    p.borders.insert("disk", "\x1b[38;2;116;145;126m")
-    p.borders.insert("net", "\x1b[38;2;175;128;187m")
-    p.borders.insert("gpu", "\x1b[38;2;122;151;199m")
-    p.borders.insert("proc", "\x1b[38;2;126;142;167m")
+    p.borders.insert("mem", "\x1b[38;2;91;205;181m")
+    p.borders.insert("disk", "\x1b[38;2;144;193;133m")
+    p.borders.insert("net", "\x1b[38;2;205;150;231m")
+    p.borders.insert("gpu", "\x1b[38;2;132;175;255m")
+    p.borders.insert("proc", "\x1b[38;2;158;184;225m")
     p.ramps.insert("cpu", Gradient { start: [115, 162, 212], middle: .Some([146, 195, 235]), end: [253, 197, 111] })
     p.ramps.insert("user", Gradient { start: [83, 132, 184], end: [160, 209, 248] })
     p.ramps.insert("system", Gradient { start: [165, 86, 114], end: [255, 139, 157] })
-    p.ramps.insert("used", Gradient { start: [148, 92, 109], end: [249, 151, 151] })
-    p.ramps.insert("available", Gradient { start: [57, 117, 118], end: [118, 221, 204] })
-    p.ramps.insert("free", Gradient { start: [55, 119, 104], end: [127, 211, 155] })
-    p.ramps.insert("cached", Gradient { start: [118, 106, 165], end: [199, 174, 244] })
+    p.ramps.insert("used", Gradient { start: [211, 100, 125], end: [255, 159, 142] })
+    p.ramps.insert("available", Gradient { start: [61, 167, 161], end: [133, 245, 224] })
+    p.ramps.insert("free", Gradient { start: [56, 162, 116], end: [140, 241, 164] })
+    p.ramps.insert("cached", Gradient { start: [153, 113, 210], end: [218, 182, 255] })
     p.ramps.insert("download", Gradient { start: [63, 123, 149], end: [111, 213, 233] })
     p.ramps.insert("upload", Gradient { start: [161, 93, 128], end: [245, 158, 191] })
     p.ramps.insert("process", Gradient { start: [122, 155, 189], end: [251, 168, 139] })

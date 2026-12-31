@@ -3,6 +3,7 @@ namespace bloodtop
 priv fn battery_line(event: str) -> str {
     let fields: Map<str, u64> = Map.new()
     let status = "Unknown"
+    let signed_power: Option<i64> = .None
     for line in event.lines_views() {
         if !line.starts_with("POWER_SUPPLY_") { continue }
         let at = line.find("=") ?? line.len()
@@ -12,6 +13,13 @@ priv fn battery_line(event: str) -> str {
         if key == "STATUS" {
             if value == "Charging" || value == "Discharging" || value == "Full" || value == "Not charging" {
                 status = value.clone()
+            }
+        } else if key == "POWER_NOW" || key == "CURRENT_NOW" {
+            let n = (try std.num.parse_i64(value)).ok()
+            if key == "POWER_NOW" { signed_power = n }
+            if n is .Some(value) {
+                // Exclude the single unrepresentable signed magnitude.
+                if value > -9223372036854775807i64 { fields.insert(key.clone(), (if value < 0 { -value } else { value }).to_u64()) }
             }
         } else if (try std.num.parse_u64(value)).ok() is .Some(n) {
             fields.insert(key.clone(), n)
@@ -26,7 +34,7 @@ priv fn battery_line(event: str) -> str {
     if capacity > 100 { return "" }
     let out = "BAT  $capacity%  $status"
     let power = fields.get("POWER_NOW") ?? 0
-    if power > 0 { out.push("  ${power / 1000000}.${power / 100000 % 10} W") }
+    if power > 0 { out.push("  ${if (signed_power ?? 0) < 0 { "-" } else { "" }}${power / 1000000}.${power / 100000 % 10} W") }
     if status == "Discharging" || status == "Charging" {
         let charging = status == "Charging"
         let key = if charging { "TIME_TO_FULL_NOW" } else { "TIME_TO_EMPTY_NOW" }

@@ -67,3 +67,21 @@ test "named NVIDIA telemetry includes core memory clock and pstate" {
     assert rows.len() == 1
     assert rows[0].contains("NVIDIA Test GPU") && rows[0].contains("1300 MHz core") && rows[0].contains("800 MHz mem") && rows[0].ends_with("P5")
 }
+
+test "Apple Linux AGX platform GPU and display controller are distinguished" {
+    provide { std.sys.MemFs, std.sys.SystemProcess } {
+        let gpu = "/sys/class/drm/card0/device"
+        let display = "/sys/class/drm/card1/device"
+        std.sys.Fs.make_dir_all(gpu)?
+        std.sys.Fs.make_dir_all(display)?
+        std.sys.write_text("$gpu/uevent", "DRIVER=aurora-g15\nOF_COMPATIBLE_0=apple,agx-t6030\n")?
+        std.sys.write_text("$display/uevent", "DRIVER=apple-drm\nOF_COMPATIBLE_0=apple,dcp\n")?
+        std.sys.write_text("$gpu/agx_stats", "utilisation_status valid\nutil_device_percent 24\n")?
+        std.sys.write_text("$gpu/gpu_memory", "user_resident 1048576\nkernel_resident 1048576\n")?
+        let hw = Hardware {}
+        let lines = hardware_lines(mut hw)
+        assert lines.len() == 1 && lines[0].contains("Apple AGX") && lines[0].contains("24%") && lines[0].contains("Unified resident 2M")
+        let event = "POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_ENERGY_NOW=5000000\nPOWER_SUPPLY_ENERGY_FULL=10000000\nPOWER_SUPPLY_POWER_NOW=-2500000\n"
+        assert battery_line(event) == "BAT  50%  Discharging  -2.5 W  2h 0m left"
+    }
+}

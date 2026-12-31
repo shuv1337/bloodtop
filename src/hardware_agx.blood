@@ -1,0 +1,89 @@
+namespace bloodtop
+
+// Apple Silicon Linux's AGX platform driver exposes firmware statistics
+// rather than PCI vendor attributes. Only label a positively identified
+// AGX device; the apple-drm display controller is not a GPU.
+priv fn apple_agx(event: str) -> bool {
+    for line in event.lines_views() {
+        if line.starts_with("OF_COMPATIBLE_") && line.contains("=apple,agx-") { return true }
+    }
+    false
+}
+
+priv struct AgxMetrics {
+    priv load: Option<u64> = .None
+    priv tiler: Option<u64> = .None
+    priv renderer: Option<u64> = .None
+    priv clock: Option<u64> = .None
+    priv pstate: Option<u64> = .None
+    priv resident: Option<u64> = .None
+    priv user_resident: Option<u64> = .None
+    priv kernel_resident: Option<u64> = .None
+}
+
+priv fn agx_fields(raw: str) -> Map<str, str> {
+    let fields = Map.new<str, str>()
+    for line in raw.lines_views() {
+        let f = line.split_whitespace()
+        if f.len() == 2 { fields.insert(f[0].clone(), f[1].clone()) }
+    }
+    fields
+}
+
+priv fn agx_number(fields: Map<str, str>, key: str) -> Option<u64> {
+    let .Some(value) = fields.lookup(key) else { return .None }
+    (try std.num.parse_u64(value)).ok()
+}
+
+priv fn agx_percent(fields: Map<str, str>, key: str) -> Option<u64> {
+    let .Some(n) = agx_number(fields, key) else { return .None }
+    if n > 100 { return .None }
+    .Some(n)
+}
+
+priv fn parse_agx(stats: str, memory: str) -> AgxMetrics {
+    let f = agx_fields(stats)
+    let m = agx_fields(memory)
+    let gpu = AgxMetrics {}
+    if f.lookup("utilisation_status") == .Some("valid") {
+        gpu.load = agx_percent(f, "util_device_percent")
+        gpu.tiler = agx_percent(f, "util_tiler_percent")
+        gpu.renderer = agx_percent(f, "util_renderer_percent")
+    }
+    if f.lookup("pstate_status") == .Some("valid") { gpu.pstate = agx_number(f, "pstate") }
+    if agx_number(f, "achieved_frequency_hz") is .Some(freq) { gpu.clock = .Some(freq / 1000000) }
+    gpu.user_resident = agx_number(m, "user_resident")
+    gpu.kernel_resident = agx_number(m, "kernel_resident")
+    if gpu.user_resident is .Some(user) {
+        if gpu.kernel_resident is .Some(kernel) {
+            if user <= 18446744073709551615u64 - kernel { gpu.resident = .Some(user + kernel) }
+        }
+    }
+    gpu
+}
+
+priv fn agx_line(name: str, stats: str, memory: str) -> str {
+    let gpu = parse_agx(stats, memory)
+    let out = name.clone()
+    if gpu.load is .Some(load) { out.push("  $load%") }
+    else { out.push("  load unavailable") }
+    if gpu.resident is .Some(bytes) { out.push("  Unified resident ${volume_mib(bytes / 1048576)}") }
+    if gpu.tiler is .Some(load) { out.push("  tiler $load%") }
+    if gpu.renderer is .Some(load) { out.push("  render $load%") }
+    if gpu.clock is .Some(mhz) { out.push("  $mhz MHz") }
+    if gpu.pstate is .Some(state) { out.push("  P-state $state") }
+    out
+}
+
+test "Apple AGX exposes resident unified memory and real valid firmware utilization" {
+    let stats = "utilisation_status valid\nutil_tiler_percent 4\nutil_renderer_percent 19\nutil_device_percent 20\npstate_status valid\npstate 3\nachieved_frequency_hz 900000000\n"
+    let memory = "user_committed 4000000000\nuser_resident 3076413216\nkernel_resident 433995776\nlimit 0\n"
+    let g = parse_agx(stats, memory)
+    assert g.load == .Some(20) && g.resident == .Some(3510408992) && g.clock == .Some(900)
+    let text = agx_line("GPU0  Apple AGX", stats, memory)
+    assert text.contains("20%") && text.contains("Unified resident 3.2G") && !text.contains("VRAM")
+    let unsupported = parse_agx("utilisation_status invalid\nutil_device_percent 99\nachieved_frequency_hz unsupported", "")
+    assert unsupported.load.is_none() && unsupported.resident.is_none() && unsupported.clock.is_none()
+    assert apple_agx("DRIVER=aurora-g15\nOF_COMPATIBLE_0=apple,agx-t6030\n")
+    assert !apple_agx("DRIVER=apple-drm\nOF_COMPATIBLE_0=apple,dcp\n")
+}

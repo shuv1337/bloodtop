@@ -38,6 +38,16 @@ priv fn cpu_summary(selected: str) -> str needs { std.sys.Fs } {
             break
         }
     }
+    if !summary.contains(" MHz") {
+        let peak: u64 = 0
+        for policy in std.sys.Fs.list("/sys/devices/system/cpu/cpufreq") ?? [] {
+            if policy.name.starts_with("policy") {
+                let khz = sensor("/sys/devices/system/cpu/cpufreq/${policy.name}/scaling_cur_freq") ?? 0
+                peak = std.num.max(peak, khz)
+            }
+        }
+        if peak > 0 { summary.push("  up to ${peak / 1000} MHz") }
+    }
     for entry in (std.sys.Fs.list("/sys/class/hwmon") ?? []) {
         let path = "/sys/class/hwmon/${entry.name}"
         let sensor = (std.sys.Fs.read_text("$path/name") ?? "").trim()

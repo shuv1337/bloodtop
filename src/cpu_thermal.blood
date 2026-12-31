@@ -5,6 +5,24 @@ priv fn cpu_thermal_text() -> str needs { std.sys.Fs } {
     for entry in std.sys.Fs.list("/sys/class/hwmon") ?? [] {
         let root = "/sys/class/hwmon/${entry.name}"
         let name = (std.sys.Fs.read_text("$root/name") ?? "").trim()
+        if name == "apple_pmp" {
+            if sensor("$root/temp1_input") is .Some(milli) {
+                if (std.sys.Fs.read_text("$root/temp1_label") ?? "").trim() == "PMP aggregate die hotspot" {
+                    if !summary.is_empty() { summary.push("  ") }
+                    summary.push("SoC ${milli / 1000}C")
+                }
+            }
+            continue
+        }
+        if name == "macsmc_hwmon" {
+            if (std.sys.Fs.read_text("$root/power1_label") ?? "").trim() == "Total System Power" {
+                if sensor("$root/power1_input") is .Some(uw) {
+                    if !summary.is_empty() { summary.push("  ") }
+                    summary.push("System ${uw / 1000000}.${uw / 100000 % 10}W")
+                }
+            }
+            continue
+        }
         if name != "k10temp" && name != "coretemp" && name != "zenpower" { continue }
         for item in std.sys.Fs.list(root) ?? [] {
             if !item.name.starts_with("temp") || !item.name.ends_with("_label") { continue }

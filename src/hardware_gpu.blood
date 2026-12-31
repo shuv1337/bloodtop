@@ -6,6 +6,7 @@ priv struct Gpu {
     priv frequency: str = ""
     priv temperature: str = ""
     priv power: str = ""
+    priv agx: bool = false
     priv busy: bool = false
     priv memory_busy: bool = false
     priv vram: u64 = 0
@@ -35,13 +36,16 @@ priv fn discover_gpus() -> Vec<Gpu> needs { std.sys.Fs } {
         let root = "/sys/class/drm/card$id"
         let device = "$root/device"
         let vendor = (std.sys.Fs.read_text("$device/vendor") ?? "").trim()
+        let event = std.sys.Fs.read_text("$device/uevent") ?? ""
+        let agx = apple_agx(event)
         let name = match vendor {
             "0x8086" => "Intel",
             "0x1002" => "AMD",
             "0x10de" => "NVIDIA",
-            _ => continue,
+            _ => if agx { "Apple AGX" } else { continue },
         }
-        let gpu = Gpu { name: "GPU$id  $name", device: device.clone() }
+        let gpu = Gpu { name: "GPU$id  $name", device: device.clone(), agx }
+        if agx { gpus.push(move gpu); continue }
         gpu.busy = std.sys.Fs.exists("$device/gpu_busy_percent") ?? false
         gpu.memory_busy = std.sys.Fs.exists("$device/mem_busy_percent") ?? false
         gpu.vram = sensor("$device/mem_info_vram_total") ?? 0
@@ -71,6 +75,9 @@ priv fn discover_gpus() -> Vec<Gpu> needs { std.sys.Fs } {
 priv fn gpu_line(mut gpu: Gpu, elapsed: u64) -> str needs { std.sys.Fs } {
     let out = gpu.name.clone()
     let device = gpu.device
+    if gpu.agx {
+        return agx_line(gpu.name, std.sys.Fs.read_text("$device/agx_stats") ?? "", std.sys.Fs.read_text("$device/gpu_memory") ?? "")
+    }
     if !gpu.busy && !gpu.intel.pci.is_empty() { out.push(intel_load(mut gpu.intel, elapsed)) }
     if (std.sys.Fs.read_text("$device/power/runtime_status") ?? "").trim() == "suspended" {
         out.push("  suspended")
