@@ -275,10 +275,12 @@ class Probe:
         entry = (re.search(r'\bentry:\s*"([^"]+)"', manifest) or [None, "bloodtop.main"])[1]
         entry_fn = entry.rsplit(".", 1)[-1]
         src = self.work / src_name
-        if src.exists():
-            shutil.rmtree(src)
-        src.mkdir(parents=True)
-        (self.work / "package.blood").write_text(manifest, encoding="utf-8")
+        # The work directory must be fresh. Never delete an existing source tree.
+        if pathlib.Path(src_name).name != src_name or src_name in ("", ".", ".."):
+            raise HarnessError(f"unsafe package source directory: {src_name!r}")
+        src.mkdir()
+        with (self.work / "package.blood").open("x", encoding="utf-8") as fh:
+            fh.write(manifest)
         skipped = []
         for path in sorted((REPO / src_name).glob("*.blood")):
             text = path.read_text(encoding="utf-8")
@@ -419,12 +421,11 @@ def run_net(probe: Probe, suite: Suite) -> None:
     aggregate_ok = all(r["selected_aggregate"] == "" and r["aggregate_index"] == count + 1 and r["cycle_len"] == count + 2
                        and r["selected_wrap"] == r["default_interface"] for r in results)
     suite.add("assert:aggregate_selection_index", PASS if aggregate_ok else FAIL,
-              f"aggregate is an explicit slot in a cycle of {checks['aggregate_selection_index']} selections, never the default",
+              f"aggregate is explicit at {checks['aggregate_selection_index']}; "
+              f"{checks['selection_cycle_length']} wraps to the default",
               f"index {first['aggregate_index']} of {first['cycle_len']} returns {show(first['selected_aggregate'])} (aggregate); "
               f"index {first['cycle_len']} wraps to {show(first['selected_wrap'])}",
-              span("src/sample.blood", "fn selected_interface("),
-              "SPEC.md section 1 says index interfaces.len()+2 returns \"\"; in the candidate (and its own sample_tests) the "
-              "aggregate slot is index interfaces.len()+1 and interfaces.len()+2 is the cycle length. Read as the cycle length here.")
+              span("src/sample.blood", "fn selected_interface("))
     loop_free = all("lo" not in r["interfaces"] and r["default_interface"] != "lo" for r in results)
     suite.add("assert:never_selects_loopback", PASS if loop_free else FAIL, "lo is never listed or selected",
               "lo absent from interfaces and defaults" if loop_free else "lo present", span("src/sample.blood", "fn network("))
@@ -436,7 +437,7 @@ def run_net(probe: Probe, suite: Suite) -> None:
              "an IPv6 ::/0 route without RTF_UP (0x1) is ignored even when its metric is lowest", ""),
             ("metric_parsed_hex_base16", "ipv4_has_only_subnet_route_uses_ipv6_lowest_metric",
              "IPv6 route metric is parsed base-16 and the lowest wins over file order",
-             "the fixture metrics (0x400, 0x800) order the same in base 10, so this proves lowest-metric selection, not the base")):
+             "the winning 0x3f0 contains a hexadecimal digit, so a decimal-only parser cannot select it over 0x400")):
         if not checks.get(key) or case_id not in by_id:
             continue
         case, result = by_id[case_id]
@@ -596,8 +597,13 @@ def run_disk(probe: Probe, suite: Suite) -> None:
               [f"{t['id']} -> {t['path']}" for t in got["tracks"]], span("src/disk_history.blood", "fn update_disk_tracks("))
     ids_by_name = {d["name"]: d["id"] for d in got["disk_ids"]}
     resolved = {}
+    expected_by_path = {w["path"]: w for w in exp["expected_mounts"]}
     for m in got["mounts"]:
-        want = next(w for w in exp["expected_mounts"] if w["path"] == m["path"])
+        want = expected_by_path.get(m["path"])
+        # Unexpected paths are already reported by mount-rows; do not try
+        # to infer fixture metadata for them or abort the remaining checks.
+        if want is None:
+            continue
         if want.get("pseudo_fs") in members:
             resolved.setdefault(want["pseudo_fs"], sorted({n for n, i in ids_by_name.items() if i == m["id"] and not n.startswith("mapper/")}))
     want_members = {k: sorted(v) for k, v in exp["assertions"]["btrfs_multi_device_members"].items()}
@@ -838,26 +844,41 @@ def write_markdown(path: pathlib.Path, meta: dict, checks: list[dict]) -> None:
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def create_work(path: pathlib.Path) -> pathlib.Path:
+    """Claim a brand-new explicit scratch directory, never reuse existing data."""
+    if path.is_symlink():
+        raise HarnessError(f"--work must not be a symlink: {path}")
+    work = path.resolve()
+    if work == REPO or REPO in work.parents:
+        raise HarnessError(f"--work must be outside the repository: {work}")
+    try:
+        # mkdir is exclusive: an existing empty dir, source tree, or symlink
+        # is not ours, and concurrent runs cannot claim the same path.
+        work.mkdir()
+    except OSError as exc:
+        raise HarnessError(f"--work must be a new directory with an existing parent: {work}: {exc}") from exc
+    return work
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--strict", action="store_true", help="exit 1 unless every check passes (ignore known-gaps.json)")
     parser.add_argument("--update-known-gaps", action="store_true", help="rewrite known-gaps.json from this run")
     parser.add_argument("--known-gaps", type=pathlib.Path, default=HERE / "known-gaps.json")
-    parser.add_argument("--work", type=pathlib.Path, help="scratch build directory to reuse (default: a temporary directory under $TMPDIR)")
+    parser.add_argument("--work", type=pathlib.Path, help="new scratch build directory to retain (must not exist; default: a temporary directory under $TMPDIR)")
     parser.add_argument("--json", type=pathlib.Path, help="write full results as JSON")
     parser.add_argument("--markdown", type=pathlib.Path, help="write a Markdown report")
     parser.add_argument("-v", "--verbose", action="store_true", help="list every check with expected/actual, and the commands run")
     args = parser.parse_args()
 
     temporary = None
-    if args.work:
-        work = args.work.resolve()
-        work.mkdir(parents=True, exist_ok=True)
-    else:
-        temporary = tempfile.TemporaryDirectory(prefix="bloodtop-parity-")
-        work = pathlib.Path(temporary.name)
     suite = Suite()
     try:
+        if args.work:
+            work = create_work(args.work)
+        else:
+            temporary = tempfile.TemporaryDirectory(prefix="bloodtop-parity-")
+            work = pathlib.Path(temporary.name)
         probe = Probe(work, args.verbose)
         probe.build()
         for run in (run_net, run_disk, run_sensors, run_text):
@@ -930,7 +951,7 @@ def main() -> int:
         write_markdown(args.markdown, meta, checks)
 
     if args.strict:
-        failing = totals[FAIL] + totals[MISSING]
+        failing = totals[FAIL] + totals[MISSING] + totals[SKIP]
         print(f"strict: {failing} checks do not pass" if failing else "strict: all checks pass")
         return 1 if failing else 0
     for label, ids in (("new failure (not in known-gaps.json)", new), ("status changed since known-gaps.json", changed)):

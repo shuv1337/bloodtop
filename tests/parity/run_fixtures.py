@@ -83,7 +83,8 @@ def check_ipv6() -> str:
         chosen = pick_v4(v4) or pick_v6(v6) or interfaces[0]
         assert chosen == case["expected_default_interface"], (case["id"], chosen)
     assert exp["assertions"]["default_selection_index"] == 0
-    assert exp["assertions"]["aggregate_selection_index"] == "interfaces.len()+2"
+    assert exp["assertions"]["aggregate_selection_index"] == "interfaces.len()+1"
+    assert exp["assertions"]["selection_cycle_length"] == "interfaces.len()+2"
     return f"ipv6-default-route: {len(exp['cases'])} cases PASS"
 
 

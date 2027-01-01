@@ -41,6 +41,7 @@ check: _deps
 
 # Opt-in: run the synthetic parity fixtures against the current sources (tests/parity/README.md).
 parity *args: _deps
+    python3 -B -m unittest discover -s tests/parity -p test_harness.py
     python3 tests/parity/run_fixtures.py
     python3 tests/parity/run_candidate.py {{args}}
 

@@ -7,9 +7,10 @@ just parity              # self-check the fixtures, then run them against the cu
 just parity --strict     # exit 1 unless every contract check passes
 just parity -v           # list every check with expected, actual and source location
 just parity --json out.json --markdown out.md
+just parity --work /path/to/new-scratch-dir
 ```
 
-`just parity` exits 0 when the result matches `known-gaps.json`, 1 on a new or changed failure and 2 when the harness itself cannot run.
+`just parity` exits 0 when the result matches `known-gaps.json`, 1 on a new or changed failure and 2 when the harness itself cannot run. Strict mode also fails if any check is skipped.
 
 ## Layout
 
@@ -17,6 +18,7 @@ just parity --json out.json --markdown out.md
 tests/parity/
 ├── README.md
 ├── SPEC.md                  # the contract per fixture area, with suggested seams
+├── test_harness.py          # compiler-free regression tests for the harness
 ├── run_fixtures.py          # stdlib-only oracle: checks the fixtures against an independent reference model
 ├── run_candidate.py         # runs the fixtures against the current sources and compares
 ├── known-gaps.json          # contract checks the candidate does not meet yet
@@ -30,11 +32,11 @@ tests/parity/
     └── unicode-grapheme-width/  # cases.json
 ```
 
-`fixtures/`, `SPEC.md` and `run_fixtures.py` are unchanged copies of the standalone suite prepared on 2026-12-30 against `9fd76a3` (Preview 7).
+`fixtures/`, `SPEC.md` and `run_fixtures.py` originate from the standalone suite prepared on 2026-12-30 against `9fd76a3` (Preview 7).
 
 ## How the candidate run works
 
-1. `run_candidate.py` copies `package.blood` and `src/*.blood`, without the file that defines the package entry and without `*_tests.blood`, into a scratch directory under `$TMPDIR`. It adds `probe/parity_probe.blood` as the entry and builds that with the pinned toolchain. Nothing is written inside the repository.
+1. `run_candidate.py` copies `package.blood` and `src/*.blood`, without the file that defines the package entry and without `*_tests.blood`, into a scratch directory under `$TMPDIR`. It adds `probe/parity_probe.blood` as the entry and builds that with the pinned toolchain. Nothing is written inside the repository. For retained artifacts, pass `--work` with a new, nonexistent directory outside the repository whose parent already exists. Existing directories (even empty ones) and symlinks are refused; each run uses a fresh directory and never deletes a prior source tree.
 2. The probe loads fixture files into `std.sys.MemFs` and calls the real functions: `sample()`, `selected_interface()`, `disk_mounts()`, `update_disk_tracks()`, `metric_lines()`, `capacity()`, `cpu()`, `update_cores()`, `cpu_thermal_text()`, `cpu_box()`, `cell_count()`, `fit_cells()`, `outline()`, `process_lines()` and `frame()`. It prints what they return and computes nothing itself.
 3. `capacity()` reaches `statvfs(3)` through an extern service, which Blood cannot replace. For the disk fixture only, the probe runs with `probe/statvfs_shim.c` preloaded. The shim answers from `fixtures/disk-fs-totals/statvfs.json` and fails every other path, so no host filesystem is read. Without a C compiler the capacity checks are reported as `SKIP`.
 4. The runner compares the probe output with `expected.json` / `cases.json`. Terminal output is replayed on a cell grid that uses the oracle's grapheme width table.

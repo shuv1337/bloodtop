@@ -13,7 +13,7 @@ Required behavior (fixtures assert):
   - accept only `dest == 0...0` and `prefix == "00"` (`::/0`), `flags` parsed base-16 with `RTF_UP (0x1)` set, `ifname` present in `/proc/net/dev` and not `lo`.
   - pick lowest hex metric; ignore down routes, non-default prefixes, and unknown interfaces.
 - If neither family has a usable default, retain first non-loopback interface fallback (`docker0` in this fixture).
-- Aggregate remains explicit opt-in; `selected_interface(now, 0)` returns the default, index `interfaces.len()+2` returns `""` (aggregate).
+- Aggregate remains explicit opt-in; `selected_interface(now, 0)` returns the default, index `interfaces.len()+1` returns `""` (aggregate), and index `interfaces.len()+2` wraps to the default.
 
 Fixture cases: see `expected.json` `cases[]`; interface order is `docker0, br0, enp5s0, veth1a2b` (loopback excluded). Suggested seam: `default_route_v6(routes6: str, links: Map<str, Traffic>) -> str` or extend `default_route(routes4, routes6, links)`, plus test-only reads of fixture files. Keep existing `sample_tests.blood` IPv4 test green.
 
