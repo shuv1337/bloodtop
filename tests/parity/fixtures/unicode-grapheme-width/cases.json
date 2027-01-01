@@ -1,0 +1,334 @@
+{
+  "contract": "Cell width is computed per extended grapheme cluster (Unicode 16 UAX #29), not per scalar. Combining marks, variation selectors, ZWJ and emoji modifiers add 0 cells; Fi ZWJ emoji sequences, flags (regional-indicator pairs), keycaps, emoji-presentation VS16 sequences and East Asian Wide/Fullwidth scalars take 2 cells; all other visible clusters take 1 cell. fit(text,width) returns the longest prefix of complete grapheme clusters whose total cell width <= width; it never splits a cluster or emits a dangling combining mark/ZWJ/variation selector. box-drawing/braille/powerline glyphs used by the UI stay 1 cell.",
+  "cases": [
+    {
+      "id": "ascii",
+      "text": "abc",
+      "graphemes": [
+        "a",
+        "b",
+        "c"
+      ],
+      "cells": 3,
+      "fits": {
+        "0": "",
+        "2": "ab",
+        "3": "abc"
+      }
+    },
+    {
+      "id": "combining_acute",
+      "text": "é",
+      "graphemes": [
+        "é"
+      ],
+      "cells": 1,
+      "fits": {
+        "0": "",
+        "1": "é"
+      }
+    },
+    {
+      "id": "multiple_combining",
+      "text": "á̧",
+      "graphemes": [
+        "á̧"
+      ],
+      "cells": 1,
+      "fits": {
+        "1": "á̧"
+      }
+    },
+    {
+      "id": "combining_in_word",
+      "text": "Café ok",
+      "graphemes": [
+        "C",
+        "a",
+        "f",
+        "é",
+        " ",
+        "o",
+        "k"
+      ],
+      "cells": 7,
+      "fits": {
+        "3": "Caf",
+        "4": "Café",
+        "5": "Café "
+      }
+    },
+    {
+      "id": "cjk",
+      "text": "漢字",
+      "graphemes": [
+        "漢",
+        "字"
+      ],
+      "cells": 4,
+      "fits": {
+        "1": "",
+        "2": "漢",
+        "3": "漢",
+        "4": "漢字"
+      }
+    },
+    {
+      "id": "fullwidth_latin",
+      "text": "Ａ",
+      "graphemes": [
+        "Ａ"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "Ａ"
+      }
+    },
+    {
+      "id": "emoji_zwj_family",
+      "text": "👨‍👩‍👧‍👦",
+      "graphemes": [
+        "👨‍👩‍👧‍👦"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "👨‍👩‍👧‍👦"
+      }
+    },
+    {
+      "id": "emoji_zwj_heart_fire",
+      "text": "❤️‍🔥",
+      "graphemes": [
+        "❤️‍🔥"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "❤️‍🔥"
+      }
+    },
+    {
+      "id": "family_between_ascii",
+      "text": "A👨‍👩‍👧‍👦B",
+      "graphemes": [
+        "A",
+        "👨‍👩‍👧‍👦",
+        "B"
+      ],
+      "cells": 4,
+      "fits": {
+        "1": "A",
+        "2": "A",
+        "3": "A👨‍👩‍👧‍👦",
+        "4": "A👨‍👩‍👧‍👦B"
+      }
+    },
+    {
+      "id": "flag_us",
+      "text": "🇺🇸",
+      "graphemes": [
+        "🇺🇸"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "🇺🇸"
+      }
+    },
+    {
+      "id": "flags_us_ca",
+      "text": "🇺🇸🇨🇦",
+      "graphemes": [
+        "🇺🇸",
+        "🇨🇦"
+      ],
+      "cells": 4,
+      "fits": {
+        "1": "",
+        "2": "🇺🇸",
+        "3": "🇺🇸",
+        "4": "🇺🇸🇨🇦"
+      }
+    },
+    {
+      "id": "skin_tone",
+      "text": "👍🏽",
+      "graphemes": [
+        "👍🏽"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "👍🏽"
+      }
+    },
+    {
+      "id": "skin_tone_mixed",
+      "text": "A👍🏽B",
+      "graphemes": [
+        "A",
+        "👍🏽",
+        "B"
+      ],
+      "cells": 4,
+      "fits": {
+        "2": "A",
+        "3": "A👍🏽",
+        "4": "A👍🏽B"
+      }
+    },
+    {
+      "id": "keycap_one",
+      "text": "1️⃣",
+      "graphemes": [
+        "1️⃣"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "1️⃣"
+      }
+    },
+    {
+      "id": "heart_text",
+      "text": "❤",
+      "graphemes": [
+        "❤"
+      ],
+      "cells": 1,
+      "fits": {
+        "1": "❤"
+      }
+    },
+    {
+      "id": "heart_vs16",
+      "text": "❤️",
+      "graphemes": [
+        "❤️"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "❤️"
+      }
+    },
+    {
+      "id": "airplane_text",
+      "text": "✈",
+      "graphemes": [
+        "✈"
+      ],
+      "cells": 1,
+      "fits": {
+        "1": "✈"
+      }
+    },
+    {
+      "id": "airplane_vs16",
+      "text": "✈️",
+      "graphemes": [
+        "✈️"
+      ],
+      "cells": 2,
+      "fits": {
+        "1": "",
+        "2": "✈️"
+      }
+    },
+    {
+      "id": "box_drawing_single_width",
+      "text": "─┤│╭╮╰╯▌·",
+      "graphemes": [
+        "─",
+        "┤",
+        "│",
+        "╭",
+        "╮",
+        "╰",
+        "╯",
+        "▌",
+        "·"
+      ],
+      "cells": 9,
+      "fits": {
+        "4": "─┤│╭",
+        "9": "─┤│╭╮╰╯▌·"
+      }
+    },
+    {
+      "id": "mixed_row",
+      "text": "C11 漢字 👨‍👩‍👧‍👦 100%",
+      "graphemes": [
+        "C",
+        "1",
+        "1",
+        " ",
+        "漢",
+        "字",
+        " ",
+        "👨‍👩‍👧‍👦",
+        " ",
+        "1",
+        "0",
+        "0",
+        "%"
+      ],
+      "cells": 16,
+      "fits": {
+        "9": "C11 漢字 ",
+        "10": "C11 漢字 ",
+        "11": "C11 漢字 👨‍👩‍👧‍👦",
+        "12": "C11 漢字 👨‍👩‍👧‍👦 ",
+        "15": "C11 漢字 👨‍👩‍👧‍👦 100",
+        "16": "C11 漢字 👨‍👩‍👧‍👦 100%"
+      }
+    }
+  ],
+  "rendering_assertions": [
+    {
+      "id": "outline_title_exact_cells",
+      "box_width": 30,
+      "label": " 漢字 👨‍👩‍👧‍👦 ",
+      "label_cells": 9,
+      "expected_top_border_cells": 30,
+      "rule_dashes": 15
+    },
+    {
+      "id": "footer_padding_exact_cells",
+      "width": 20,
+      "footer": "漢字 👨‍👩‍👧‍👦 100%",
+      "footer_cells": 12,
+      "expected_trailing_spaces": 8,
+      "expected_line_cells": 20
+    },
+    {
+      "id": "process_row_column_alignment",
+      "width": 100,
+      "process_name": "漢字",
+      "cpu_text": "100%",
+      "must_have_exact_display_width": 100,
+      "must_not_split_grapheme": true
+    },
+    {
+      "id": "panel_frame_sizes",
+      "sizes": [
+        [
+          120,
+          50
+        ],
+        [
+          88,
+          25
+        ],
+        [
+          150,
+          45
+        ]
+      ],
+      "all_cursor_columns_within_width": true,
+      "no_line_exceeds_terminal_cells": true
+    }
+  ]
+}

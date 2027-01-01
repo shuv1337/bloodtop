@@ -1,0 +1,43 @@
+{
+  "contract": "Select a usable IPv4 default route when present (destination 0.0.0.0/0, mask 0, RTF_UP, lowest metric, interface exists in /proc/net/dev). Otherwise parse /proc/net/ipv6_route for ::/0 (destination all-zero and prefix 00), require RTF_UP, an interface present in /proc/net/dev, and pick the lowest metric (hex). If neither family has a usable default, keep the existing first-non-loopback-interface fallback. Aggregate stays an explicit opt-in selection, never the default.",
+  "cases": [
+    {
+      "id": "ipv4_default_wins_over_ipv6_fallback",
+      "route": "variants/route_ipv4_br0.txt",
+      "ipv6_route": "root/proc/net/ipv6_route",
+      "expected_default_interface": "br0"
+    },
+    {
+      "id": "ipv4_has_only_subnet_route_uses_ipv6_lowest_metric",
+      "route": "variants/route_no_default.txt",
+      "ipv6_route": "root/proc/net/ipv6_route",
+      "expected_default_interface": "enp5s0"
+    },
+    {
+      "id": "ipv6_ignores_down_flag_missing_iface_and_non_default_prefix",
+      "route": "variants/route_no_default.txt",
+      "ipv6_route": "variants/ipv6_route_invalid_and_missing.txt",
+      "expected_default_interface": "enp5s0"
+    },
+    {
+      "id": "no_default_either_family_falls_back_to_first_link",
+      "route": "variants/route_no_default.txt",
+      "ipv6_route": "variants/empty.txt",
+      "expected_default_interface": "docker0"
+    }
+  ],
+  "assertions": {
+    "requires_up_flag": true,
+    "metric_parsed_hex_base16": true,
+    "aggregate_selection_index": "interfaces.len()+1",
+    "selection_cycle_length": "interfaces.len()+2",
+    "default_selection_index": 0,
+    "never_selects_loopback": true
+  },
+  "interfaces_in_order": [
+    "docker0",
+    "br0",
+    "enp5s0",
+    "veth1a2b"
+  ]
+}

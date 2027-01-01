@@ -1,0 +1,254 @@
+namespace bloodtop
+
+// Opt-in parity-fixture probe (tests/parity). It is never part of the shipped
+// package: tests/parity/run_candidate.py copies src/*.blood (minus the file
+// that defines the package entry and *_tests.blood) plus this file into a
+// scratch package and builds it with the pinned toolchain. The probe only
+// calls existing candidate functions on fixture input held in std.sys.MemFs
+// and prints what they return as JSON. It must not re-implement candidate
+// logic: values the candidate cannot produce are reported as missing by the
+// Python runner, not computed here.
+
+priv struct ParityFile {
+    priv stage: u64
+    priv path: str
+    priv text: str = ""
+    priv dir: bool = false
+}
+
+priv struct ParityCase {
+    priv kind: str
+    priv id: str
+    priv widths: Vec<u64> = []
+    priv text: str = ""
+}
+
+priv struct ParityPlan {
+    priv files: Vec<ParityFile> = []
+    priv cases: Vec<ParityCase> = []
+    priv args: Map<str, str> = Map.new()
+}
+
+priv fn parity_q(text: str) -> str { std.json.encode(text) }
+
+priv fn parity_list(items: [str]) -> str {
+    let out = "["
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push(parity_q(items[i]))
+    }
+    out.push("]")
+    out
+}
+
+priv fn parity_plan(manifest: str) -> ParityPlan needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let plan = ParityPlan {}
+    for line in manifest.lines() {
+        let f = line.split("\t")
+        if f.len() < 3 { continue }
+        match f[0] {
+            "file" => {
+                if f.len() < 4 { fail std.Malformed { at: 0 } }
+                plan.files.push(ParityFile { stage: number(f[1]), path: f[2].clone(), text: std.sys.Fs.read_text(f[3])? })
+            },
+            "dir" => plan.files.push(ParityFile { stage: number(f[1]), path: f[2].clone(), dir: true }),
+            "arg" => plan.args.insert(f[1].clone(), f[2].clone()),
+            "cells" | "outline" | "footer" | "process" | "frame" => {
+                if f.len() < 4 { fail std.Malformed { at: 0 } }
+                let widths: Vec<u64> = []
+                for w in f[2].split(",") { if !w.is_empty() { widths.push(number(w)) } }
+                plan.cases.push(ParityCase { kind: f[0].clone(), id: f[1].clone(), widths, text: f[3].clone() })
+            },
+            _ => (),
+        }
+    }
+    plan
+}
+
+priv fn parity_mount(plan: ParityPlan, stage: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in plan.files {
+        if f.stage != stage { continue }
+        if f.dir { std.sys.Fs.make_dir_all(f.path)?; continue }
+        let path = f.path.clone()
+        let cut = path.len()
+        while cut > 1 && path.byte(cut - 1) != '/' { cut -= 1 }
+        if cut > 1 { std.sys.Fs.make_dir_all(path[0..cut - 1].clone())? }
+        std.sys.write_text(path, f.text)?
+    }
+}
+
+// sample() insists on /proc/stat and /proc/meminfo. Fixture trees that do not
+// carry them get an inert stub so the real collector can run end to end.
+priv fn parity_stub_proc() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/proc")?
+    if !(std.sys.Fs.exists("/proc/stat") ?? false) { std.sys.write_text("/proc/stat", "cpu  1 0 1 1 0 0 0 0 0 0\n")? }
+    if !(std.sys.Fs.exists("/proc/meminfo") ?? false) { std.sys.write_text("/proc/meminfo", "MemTotal: 1024 kB\nMemAvailable: 512 kB\n")? }
+}
+
+priv fn parity_net(plan: ParityPlan) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    parity_mount(plan, 0)?
+    parity_stub_proc()?
+    let s = sample()?
+    let n = s.interfaces.len()
+    let out = "{\"op\":\"net\",\"interfaces\":${parity_list(s.interfaces.keys_view())}"
+    out.push(",\"default_interface\":${parity_q(s.default_interface)}")
+    out.push(",\"selected_0\":${parity_q(selected_interface(s, 0))}")
+    out.push(",\"aggregate_index\":${n + 1},\"selected_aggregate\":${parity_q(selected_interface(s, n + 1))}")
+    out.push(",\"cycle_len\":${n + 2},\"selected_wrap\":${parity_q(selected_interface(s, n + 2))}}")
+    out
+}
+
+priv fn parity_disk(plan: ParityPlan) -> str needs { std.sys.Fs, std.sys.Clock, LinuxMetrics } fails { std.sys.IoError, std.Malformed } {
+    parity_mount(plan, 0)?
+    parity_stub_proc()?
+    let a = sample()?
+    parity_mount(plan, 1)?
+    let b = sample()?
+    let elapsed = number(plan.args.lookup("elapsed_ns") ?? "1000000000")
+    a.time = 0
+    b.time = elapsed
+    let out = "{\"op\":\"disk\",\"elapsed_ns\":$elapsed"
+    out.push(",\"physical\":{\"devices\":${parity_list(b.disks.keys_view())}")
+    out.push(",\"read_kib_s\":${rate(b.read, a.read, elapsed)},\"write_kib_s\":${rate(b.written, a.written, elapsed)}}")
+    out.push(",\"disk_ids\":[")
+    let names = b.disk_ids.keys_view()
+    for i in 0..names.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"name\":${parity_q(names[i])},\"id\":${parity_q(b.disk_ids.lookup(names[i]) ?? "")}}")
+    }
+    out.push("],\"rates\":[")
+    let ids = b.disk_by_id.keys_view()
+    let first = true
+    for id in ids {
+        let .Some(t) = b.disk_by_id.lookup(id) else { continue }
+        let .Some(last) = a.disk_by_id.lookup(id) else { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"id\":${parity_q(id)},\"read_kib_s\":${rate(t.received, last.received, elapsed)},\"write_kib_s\":${rate(t.sent, last.sent, elapsed)}}")
+    }
+    let mounts = disk_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "", b.disk_ids)
+    out.push("],\"mounts\":[")
+    for i in 0..mounts.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"path\":${parity_q(mounts[i].path)},\"id\":${parity_q(mounts[i].id)},\"source_only\":${mounts[i].source_only}}")
+    }
+    let tracks: Vec<DiskTrack> = []
+    update_disk_tracks(mut tracks, mounts, a, b)
+    out.push("],\"tracks\":[")
+    for i in 0..tracks.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"id\":${parity_q(tracks[i].id)},\"path\":${parity_q(tracks[i].path)},\"read_kib_s\":${tracks[i].rx},\"write_kib_s\":${tracks[i].tx},\"source_only\":${tracks[i].source_only}}")
+    }
+    // The disk panel rows need statvfs(2). They are only requested when the
+    // runner preloaded its fixture statvfs shim, which answers this sentinel.
+    let shim = !capacity("/__bloodtop_parity_statvfs_shim__").is_empty()
+    out.push("],\"statvfs_shim\":$shim,\"panel\":[")
+    if shim {
+        let rows = metric_lines(a, b, 400, 4, 0)
+        for i in 0..rows.len() {
+            if i > 0 { out.push(",") }
+            out.push(parity_q(rows[i]))
+        }
+    }
+    out.push("]}")
+    out
+}
+
+priv fn parity_sensors(plan: ParityPlan) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parity_mount(plan, 0)?
+    let s = Sample { time: 0 }
+    cpu(mut s, std.sys.Fs.read_text("/proc/stat")?)
+    let tracks: Vec<CoreTrack> = []
+    update_cores(mut tracks, s, s, true)
+    let ids: Vec<str> = [t.id.clone() for t in tracks]
+    let thermal = cpu_thermal_text()
+    let summary = cpu_summary("")
+    let dash = Dashboard { cores: tracks, cpu_name: cpu_model(), cpu_sensors: thermal.clone(), panels: [["", summary.clone()]] }
+    let v = View { cfg: Settings { theme: 3 } }
+    let box = ""
+    cpu_box(mut box, Box { x: 1, y: 1, w: 150, h: 12 }, dash, v, palette(3))
+    let out = "{\"op\":\"sensors\",\"proc_stat_ids\":${parity_list(s.cores.keys_view())}"
+    out.push(",\"core_track_ids\":${parity_list(ids)}")
+    out.push(",\"cpu_name\":${parity_q(dash.cpu_name)}")
+    out.push(",\"thermal_text\":${parity_q(thermal)}")
+    out.push(",\"cpu_summary\":${parity_q(summary)}")
+    out.push(",\"cpu_box\":${parity_q(box)}}")
+    out
+}
+
+priv fn parity_dashboard(name: str) -> Dashboard {
+    let ps = Processes { uptime: 1000 }
+    ps.rows.push(Process { pid: 4242, name: name.clone(), rss: 2048, state: "R", parent: 1, threads: 4, cpu: 100, cpu_tenths: 1000, user: "fixture", command: "${name} --parity-fixture" })
+    ps.rows.push(Process { pid: 4243, name: "worker", rss: 1024, state: "S", parent: 1, threads: 1, cpu: 1, cpu_tenths: 12, user: "fixture", command: "worker --idle" })
+    Dashboard { panels: [["", "up 0d 0h 1m  load 0.10 0.20 0.30"], [""], ["", "Auto  eth0  192.0.2.1  down 1  up 1 KiB/s", "Total  1 MiB down  1 MiB up"], ["", "sda  R 1  W 1 KiB/s  1% busy", "/  50% 8/16 GiB R1 W1 KiB/s"]], ps, cpu_name: "Parity Fixture CPU" }
+}
+
+priv fn parity_text(plan: ParityPlan) -> str {
+    let out = "{\"op\":\"text\",\"cases\":["
+    let first = true
+    for c in plan.cases {
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"kind\":${parity_q(c.kind)},\"id\":${parity_q(c.id)}")
+        match c.kind {
+            "cells" => {
+                out.push(",\"cells\":${cell_count(c.text)},\"fits\":[")
+                for i in 0..c.widths.len() {
+                    if i > 0 { out.push(",") }
+                    out.push("{\"width\":${c.widths[i]},\"text\":${parity_q(fit_cells(c.text, c.widths[i]))}}")
+                }
+                out.push("]")
+            },
+            "outline" => {
+                let drawn = ""
+                outline(mut drawn, Box { x: 1, y: 1, w: c.widths[0], h: 3 }, palette(3), c.text, "cpu")
+                out.push(",\"width\":${c.widths[0]},\"output\":${parity_q(drawn)}")
+            },
+            "footer" => {
+                // Same two statements wide_frame() uses for its footer row.
+                let width = c.widths[0]
+                let footer = fit(c.text, width)
+                let drawn = footer.clone()
+                drawn.push(std.text.repeat(" ", width - cell_count(footer)))
+                out.push(",\"width\":$width,\"output\":${parity_q(drawn)}")
+            },
+            "process" => {
+                let dash = parity_dashboard(c.text)
+                let loads: Vec<u64> = []
+                let lines = process_lines(mut loads, dash.ps, c.widths[0], 3, 0, 0, false, false, "", false, false)
+                out.push(",\"width\":${c.widths[0]},\"lines\":${parity_list(lines)}")
+            },
+            "frame" => {
+                // text is "<process name>\x1f<footer notice>"
+                let parts = c.text.split("\x1f")
+                let dash = parity_dashboard(parts[0])
+                let now = Sample { time: 1, total: 1048576, available: 524288 }
+                let v = View { cfg: Settings { theme: 3 }, notice: parts[parts.len() - 1].clone() }
+                let drawn = frame(mut v, dash, now, c.widths[0], c.widths[1], true)
+                out.push(",\"width\":${c.widths[0]},\"height\":${c.widths[1]},\"output\":${parity_q(drawn)}")
+            },
+            _ => (),
+        }
+        out.push("}")
+    }
+    out.push("]}")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("usage: parity-probe net|disk|sensors|text MANIFEST"); return 2 }
+    let plan = parity_plan(std.sys.Fs.read_text(args[1])?)?
+    let text = provide { std.sys.MemFs, std.sys.Clock.Fixed, LinuxMetrics } {
+        match args[0] {
+            "net" => parity_net(plan)?,
+            "disk" => parity_disk(plan)?,
+            "sensors" => parity_sensors(plan)?,
+            "text" => parity_text(plan),
+            _ => "",
+        }
+    }
+    if text.is_empty() { std.sys.Stdio.eprintln("parity-probe: unknown op"); return 2 }
+    std.sys.Stdio.write_out("$text\n")?
+    0
+}
