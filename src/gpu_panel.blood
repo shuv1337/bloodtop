@@ -24,7 +24,7 @@ priv fn rich_gpu_box(mut out: str, b: Box, gpu: GpuMetrics, history: GpuTrack, p
     let width = std.num.max(37, b.w * 49 / 100)
     let right = Box { x: b.x + b.w - width - 2, y: b.y + 1, w: width, h: b.h - 2 }
     let left = Box { x: b.x + 2, y: b.y + 2, w: b.w - width - 6, h: b.h - 3 }
-    put(mut out,left.x,b.y+1,p.title,fit("GPU LOAD HISTORY · ${gpu_label(gpu.clock, " MHz")}",left.w))
+    put(mut out,left.x,b.y+1,p.title,fit("GPU LOAD HISTORY · 5-tick hold · ${gpu_label(gpu.clock, " MHz")}",left.w))
     for row in 1..b.h-1{put(mut out,right.x-2,b.y+row,p.border,"│")}
     if history.load.values.is_empty() { put(mut out,left.x,left.y,p.muted,"No valid history") }
     else { chart(mut out,left,history.load,p,100,style,"gpu") }

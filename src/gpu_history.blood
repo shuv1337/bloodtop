@@ -22,6 +22,15 @@ priv fn gpu_history_value(mut h: History, value: Option<u64>) {
     // series after a gap until the graph can represent missing samples.
     if value is .Some(n) { record(mut h, n) } else { h = History {} }
 }
+// The NVIDIA poll is intentionally slower than the monitor tick. Render its
+// last measured value as a sample-and-hold time slot, never as a fresh poll.
+// An empty history must stay empty until an actual observation arrives.
+priv fn gpu_hold_tick(mut h: History) {
+    if !h.values.is_empty() {
+        let last = h.values[history_start(h, 1)]
+        record(mut h, last)
+    }
+}
 priv fn update_gpu_tracks(mut tracks: Vec<GpuTrack>, samples: Vec<GpuSample>) {
     let active = Set.new<str>()
     let ambiguous=Set.new<str>()
@@ -31,7 +40,12 @@ priv fn update_gpu_tracks(mut tracks: Vec<GpuTrack>, samples: Vec<GpuSample>) {
         if sample.key.is_empty() || ambiguous.contains(sample.key) || !active.insert(sample.key.clone()) { continue }
         let at = for i in 0..tracks.len() { if tracks[i].key == sample.key { break i } } else { tracks.len() }
         if at == tracks.len() { tracks.push(GpuTrack { key: sample.key.clone() }) }
-        if !sample.fresh { continue }
+        if !sample.fresh {
+            gpu_hold_tick(mut tracks[at].load)
+            gpu_hold_tick(mut tracks[at].vram)
+            gpu_hold_tick(mut tracks[at].unified_mib)
+            continue
+        }
         gpu_history_value(mut tracks[at].load, sample.load)
         gpu_history_value(mut tracks[at].vram, sample.vram)
         gpu_history_value(mut tracks[at].unified_mib, sample.unified_mib)
@@ -52,10 +66,39 @@ test "GPU histories follow stable identity across reordering and missing telemet
     update_gpu_tracks(mut tracks, [GpuSample {key:"uuid-a",load:.Some(17),vram:.Some(60)},GpuSample {key:"agx",load:.Some(93),unified_mib:.Some(3012)}])
     update_gpu_tracks(mut tracks, [GpuSample {key:"agx",load:.Some(12),unified_mib:.Some(3222)},GpuSample {key:"uuid-a",load:.Some(17),vram:.Some(60),fresh:false}])
     let a=gpu_track(tracks,"uuid-a");let b=gpu_track(tracks,"agx")
-    assert a.load.values.len()==1 && a.load.values[0]==17
+    assert a.load.values==[17,17] && a.vram.values==[60,60]
     assert b.load.values==[93,12] && b.vram.values.is_empty() && b.unified_mib.values[1]==3222
     update_gpu_tracks(mut tracks,[GpuSample {key:"agx"},GpuSample {key:"uuid-new",load:.Some(5)}])
     assert gpu_track(tracks,"agx").load.values.is_empty()
     assert gpu_track(tracks,"uuid-a").load.values.is_empty()
     assert gpu_track(tracks,"uuid-new").load.values[0]==5
+}
+
+test "NVIDIA five-tick poll holds real values on the same clock as CPU without filling gaps" {
+    let tracks: Vec<GpuTrack> = []
+    let cpu = History {}
+    // No fresh observation yet: must not invent history.
+    update_gpu_tracks(mut tracks, [GpuSample {key:"nvidia:gpu",load:.Some(99),vram:.Some(99),fresh:false}])
+    assert gpu_track(tracks,"nvidia:gpu").load.values.is_empty()
+    for tick in 0..640 {
+        record(mut cpu, 100)
+        let value = if tick < 320 { 25u64 } else { 100u64 }
+        update_gpu_tracks(mut tracks, [GpuSample {key:"nvidia:gpu",load:.Some(value),vram:.Some(100),fresh:tick%5==0}])
+    }
+    let h = gpu_track(tracks,"nvidia:gpu")
+    assert h.load.values.len()==cpu.values.len() && h.vram.values.len()==cpu.values.len()
+    assert h.load.values[0]==25 && h.load.values[319]==25 && h.load.values[320]==100 && h.load.values[639]==100
+    let out = ""
+    chart(mut out, Box {x:1,y:1,w:320,h:1}, h.vram, palette(3), 100, 0, "used")
+    assert out.ends_with(std.text.repeat("⣿",320))
+    out.clear()
+    chart(mut out, Box {x:1,y:1,w:320,h:1}, h.load, palette(3), 100, 0, "gpu")
+    assert out.ends_with(std.text.repeat("⣿",160))
+    // A failed real poll clears the series; stale ticks cannot resurrect it.
+    update_gpu_tracks(mut tracks, [GpuSample {key:"nvidia:gpu"}])
+    update_gpu_tracks(mut tracks, [GpuSample {key:"nvidia:gpu",load:.Some(100),vram:.Some(100),fresh:false}])
+    assert gpu_track(tracks,"nvidia:gpu").load.values.is_empty()
+    assert gpu_track(tracks,"nvidia:gpu").vram.values.is_empty()
+    update_gpu_tracks(mut tracks,[GpuSample {key:"nvidia:gpu",load:.Some(50),vram:.Some(80)}])
+    assert gpu_track(tracks,"nvidia:gpu").load.values==[50]
 }
