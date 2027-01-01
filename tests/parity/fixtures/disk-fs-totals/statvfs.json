@@ -1,0 +1,42 @@
+{
+  "/": {
+    "blocks": 4194304,
+    "free_blocks": 2097152,
+    "fragment_size": 4096
+  },
+  "/home": {
+    "blocks": 4194304,
+    "free_blocks": 2097152,
+    "fragment_size": 4096
+  },
+  "/.snapshots": {
+    "blocks": 4194304,
+    "free_blocks": 2097152,
+    "fragment_size": 4096
+  },
+  "/mnt/btrfs-raid": {
+    "blocks": 8388608,
+    "free_blocks": 6291456,
+    "fragment_size": 4096
+  },
+  "/mnt/lvm-root": {
+    "blocks": 2621440,
+    "free_blocks": 1048576,
+    "fragment_size": 4096
+  },
+  "/mnt/my disk": {
+    "blocks": 524288,
+    "free_blocks": 262144,
+    "fragment_size": 4096
+  },
+  "/mnt/source-only": {
+    "blocks": 1048576,
+    "free_blocks": 524288,
+    "fragment_size": 4096
+  },
+  "/mnt/stacked-md": {
+    "blocks": 2097152,
+    "free_blocks": 1572864,
+    "fragment_size": 4096
+  }
+}

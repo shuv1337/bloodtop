@@ -1,0 +1,196 @@
+{
+  "contract": "Mount rows keep every usable mount, dedup by mount path, and map Btrfs/pseudo mount identities to stable filesystem identity plus physical I/O identity. Capacity totals count each filesystem once (subvolume aliases retain capacity rows but never add to the unique filesystem total). Btrfs multi-device filesystems use statvfs once (logical capacity) and sum member device I/O exactly once. Stacked dm/md layers do not double count their underlying physical disks in the physical aggregate. Unresolvable pseudo sources are explicitly source-only with unavailable I/O, never fabricated zero rates.",
+  "expected_mounts": [
+    {
+      "path": "/",
+      "kind": "btrfs",
+      "pseudo_fs": "0:30",
+      "fs_identity": "btrfs:0:30",
+      "device_id": "253:0",
+      "source_only": true,
+      "capacity": {
+        "total_bytes": 17179869184,
+        "used_bytes": 8589934592,
+        "percent": 50
+      },
+      "io_kib_s": {
+        "read": 8192,
+        "write": 4096
+      },
+      "shares_io_with": "/"
+    },
+    {
+      "path": "/home",
+      "kind": "btrfs",
+      "pseudo_fs": "0:30",
+      "fs_identity": "btrfs:0:30",
+      "device_id": "253:0",
+      "source_only": true,
+      "capacity": {
+        "total_bytes": 17179869184,
+        "used_bytes": 8589934592,
+        "percent": 50
+      },
+      "io_kib_s": {
+        "read": 8192,
+        "write": 4096
+      },
+      "shared_io": true,
+      "shares_io_with": "/"
+    },
+    {
+      "path": "/.snapshots",
+      "kind": "btrfs",
+      "pseudo_fs": "0:30",
+      "fs_identity": "btrfs:0:30",
+      "device_id": "253:0",
+      "source_only": true,
+      "capacity": {
+        "total_bytes": 17179869184,
+        "used_bytes": 8589934592,
+        "percent": 50
+      },
+      "io_kib_s": {
+        "read": 8192,
+        "write": 4096
+      },
+      "shared_io": true,
+      "shares_io_with": "/"
+    },
+    {
+      "path": "/mnt/btrfs-raid",
+      "kind": "btrfs",
+      "pseudo_fs": "0:31",
+      "fs_identity": "btrfs:0:31",
+      "device_ids": [
+        "8:2",
+        "8:18"
+      ],
+      "source_only": true,
+      "capacity": {
+        "total_bytes": 34359738368,
+        "used_bytes": 8589934592,
+        "percent": 25
+      },
+      "io_kib_s": {
+        "read": 3072,
+        "write": 3072
+      },
+      "multi_device": true,
+      "not_double_counted": true
+    },
+    {
+      "path": "/mnt/lvm-root",
+      "kind": "ext4",
+      "fs_identity": "dev:253:1",
+      "device_id": "253:1",
+      "source_only": false,
+      "capacity": {
+        "total_bytes": 10737418240,
+        "used_bytes": 6442450944,
+        "percent": 60
+      },
+      "io_kib_s": {
+        "read": 4096,
+        "write": 2048
+      }
+    },
+    {
+      "path": "/mnt/my disk",
+      "kind": "ext4",
+      "fs_identity": "dev:259:1",
+      "device_id": "259:1",
+      "source_only": false,
+      "capacity": {
+        "total_bytes": 2147483648,
+        "used_bytes": 1073741824,
+        "percent": 50
+      },
+      "io_kib_s": {
+        "read": 2048,
+        "write": 4096
+      },
+      "mount_path_unescaped": true
+    },
+    {
+      "path": "/mnt/source-only",
+      "kind": "btrfs",
+      "pseudo_fs": "0:34",
+      "fs_identity": "btrfs:0:34",
+      "device_id": "",
+      "source_only": true,
+      "capacity": {
+        "total_bytes": 4294967296,
+        "used_bytes": 2147483648,
+        "percent": 50
+      },
+      "io_kib_s": null,
+      "io_unavailable": true
+    },
+    {
+      "path": "/mnt/stacked-md",
+      "kind": "ext4",
+      "fs_identity": "dev:9:0",
+      "device_id": "9:0",
+      "source_only": false,
+      "capacity": {
+        "total_bytes": 8589934592,
+        "used_bytes": 2147483648,
+        "percent": 25
+      },
+      "io_kib_s": {
+        "read": 1024,
+        "write": 1024
+      }
+    }
+  ],
+  "skipped_mounts": [
+    "/mnt/nas",
+    "/var/lib/docker/overlay2/abc/merged"
+  ],
+  "unique_filesystem_totals": {
+    "filesystem_count": 6,
+    "total_bytes": 77309411328,
+    "used_bytes": 28991029248,
+    "free_bytes": 48318382080,
+    "aliases_not_added": [
+      "/home",
+      "/.snapshots"
+    ],
+    "note": "16+32+10+2+4+8 = 72 GiB unique; used 8+8+6+1+2+2 = 27 GiB; /home and /.snapshots share 0:30 and add 0."
+  },
+  "physical_aggregate": {
+    "eligible_devices": [
+      "sda",
+      "sdb",
+      "nvme0n1"
+    ],
+    "excluded_stacked_or_partition_entries": [
+      "sda2",
+      "sdb2",
+      "nvme0n1p1",
+      "dm-0",
+      "dm-1",
+      "md0"
+    ],
+    "read_kib_s": 11264,
+    "write_kib_s": 12288,
+    "note": "Only block devices with /sys/block/<name>/device count once in the physical aggregate: sda 4096/2048 + sdb 3072/2048 + nvme0n1 4096/8192 = 11264/12288 KiB/s. dm-* and md0 are stacked and must not be added on top of their members; partitions are slices of whole disks."
+  },
+  "assertions": {
+    "subvolume_alias_io_legend": "Aliases show 'shared I/O' but no duplicate legend/I/O accumulation.",
+    "btrfs_multi_device_members": {
+      "0:30": [
+        "dm-0"
+      ],
+      "0:31": [
+        "sda2",
+        "sdb2"
+      ]
+    },
+    "parts_per_second": "I/O rate = delta(sectors)*512 bytes / elapsed_ns * 1e9 / 1024 KiB; elapsed=1s for t0->t1.",
+    "elapsed_ns": 1000000000,
+    "btrfs_multi_device_io_counts_members_once": true,
+    "cache_keyed_by_device_identity_not_mount_path": true
+  }
+}

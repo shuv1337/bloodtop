@@ -1,0 +1,10 @@
+1 0 0:30 / / rw,relatime shared:1 - btrfs /dev/mapper/root rw,ssd,space_cache=v2
+2 1 0:30 /home /home rw,relatime shared:1 - btrfs /dev/mapper/root rw,ssd,space_cache=v2
+3 1 0:30 /.snapshots /.snapshots rw,relatime shared:1 - btrfs /dev/mapper/root rw,ssd,space_cache=v2
+4 1 0:31 / /mnt/btrfs-raid rw,relatime shared:2 - btrfs /dev/sda2 rw,ssd
+5 1 253:1 / /mnt/lvm-root rw,relatime - ext4 /dev/mapper/vg-root rw
+6 1 259:1 / /mnt/my\040disk rw,relatime - ext4 /dev/nvme0n1p1 rw
+7 1 0:32 / /mnt/nas rw,relatime - nfs nas:/export rw
+8 1 0:33 / /var/lib/docker/overlay2/abc/merged rw,relatime - overlay overlay rw
+9 1 0:34 / /mnt/source-only rw,relatime - btrfs /dev/mapper/unknown rw
+10 1 9:0 / /mnt/stacked-md rw,relatime - ext4 /dev/md0 rw

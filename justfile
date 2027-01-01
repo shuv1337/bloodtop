@@ -39,6 +39,11 @@ check: _deps
     blood lint
     blood test
 
+# Opt-in: run the synthetic parity fixtures against the current sources (tests/parity/README.md).
+parity *args: _deps
+    python3 tests/parity/run_fixtures.py
+    python3 tests/parity/run_candidate.py {{args}}
+
 run: build
     ./bloodtop
 

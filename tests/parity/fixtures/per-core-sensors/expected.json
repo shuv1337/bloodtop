@@ -1,0 +1,147 @@
+{
+  "contract": "Per-core sensor mapping must combine hardware topology (/sys/devices/system/cpu/cpuN/topology/{physical_package_id,core_id,thread_siblings_list}) with hwmon labels in the same physical package. Intel coretemp 'Core N' labels map to physical core N within the package whose 'Package id P' appears in the same hwmon chip; both SMT siblings of a physical core inherit that core's sensor. AMD k10temp/zenpower 'Tctl', 'Tdie', 'Tccd*' labels are aggregate-only (never mapped to individual cores). Missing/unreadable temp input stays unavailable and never falls back to Package id/Tctl/Tccd or another socket.",
+  "per_core": {
+    "0": {
+      "package": 0,
+      "core": 0,
+      "temp_mc": 51000,
+      "source": "hwmon0/temp2"
+    },
+    "4": {
+      "package": 0,
+      "core": 0,
+      "temp_mc": 51000,
+      "source": "hwmon0/temp2"
+    },
+    "1": {
+      "package": 0,
+      "core": 1,
+      "temp_mc": 52000,
+      "source": "hwmon0/temp3"
+    },
+    "5": {
+      "package": 0,
+      "core": 1,
+      "temp_mc": 52000,
+      "source": "hwmon0/temp3"
+    },
+    "2": {
+      "package": 0,
+      "core": 2,
+      "temp_mc": 53000,
+      "source": "hwmon0/temp4"
+    },
+    "6": {
+      "package": 0,
+      "core": 2,
+      "temp_mc": 53000,
+      "source": "hwmon0/temp4"
+    },
+    "3": {
+      "package": 0,
+      "core": 3,
+      "temp_mc": 54000,
+      "source": "hwmon0/temp5"
+    },
+    "7": {
+      "package": 0,
+      "core": 3,
+      "temp_mc": 54000,
+      "source": "hwmon0/temp5"
+    },
+    "8": {
+      "package": 1,
+      "core": 0,
+      "temp_mc": 49000,
+      "source": "hwmon3/temp2"
+    },
+    "12": {
+      "package": 1,
+      "core": 0,
+      "temp_mc": 49000,
+      "source": "hwmon3/temp2"
+    },
+    "9": {
+      "package": 1,
+      "core": 1,
+      "temp_mc": 50000,
+      "source": "hwmon3/temp3"
+    },
+    "13": {
+      "package": 1,
+      "core": 1,
+      "temp_mc": 50000,
+      "source": "hwmon3/temp3"
+    },
+    "10": null,
+    "14": null
+  },
+  "logical_cpu_ids_in_proc_stat": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    13,
+    14
+  ],
+  "package_aggregates_must_not_map_to_cores": [
+    {
+      "chip": "hwmon0",
+      "label": "Package id 0",
+      "temp_mc": 45000
+    },
+    {
+      "chip": "hwmon3",
+      "label": "Package id 1",
+      "temp_mc": 46000
+    },
+    {
+      "chip": "hwmon1",
+      "label": "Tctl",
+      "temp_mc": 60000
+    },
+    {
+      "chip": "hwmon1",
+      "label": "Tdie",
+      "temp_mc": 59000
+    },
+    {
+      "chip": "hwmon1",
+      "label": "Tccd1",
+      "temp_mc": 57000
+    },
+    {
+      "chip": "hwmon2",
+      "label": "Tdie",
+      "temp_mc": 58500
+    },
+    {
+      "chip": "hwmon2",
+      "label": "Tccd1",
+      "temp_mc": 56500
+    }
+  ],
+  "unavailable_without_substitution": [
+    "cpu10",
+    "cpu14"
+  ],
+  "missing_topology_cpu": [
+    "11",
+    "15"
+  ],
+  "assertions": {
+    "duplicate_core_labels_disambiguated_by_package": true,
+    "smt_siblings_share_physical_core_sensor": true,
+    "sparse_logical_ids_preserved": true,
+    "k10temp_and_zenpower_never_per_core": true,
+    "package_or_ccd_never_substituted_for_missing_core": true
+  }
+}
